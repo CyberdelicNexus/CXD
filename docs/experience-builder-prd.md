@@ -60,6 +60,12 @@ source of truth for intent and structure. The existing bridge endpoint
 (`src/app/api/bridge/task-writeback`) is the precedent for authenticated
 write-back into a project.
 
+The server is built as a small HTTP API first, with MCP as a thin wrapper over
+it. An agent that can run code can script against the API directly, which costs
+fewer tokens than one model round trip per tool call, and MCP remains for
+clients that cannot. The spec is served in sections (one scene, one moment) and
+assets only ever as URLs, because the spec itself is the largest token cost.
+
 ### Target order
 
 1. **Three.js web build.** No install, the preview lives inside CXD, the loop
@@ -201,7 +207,7 @@ Each stage has a gate. A build does not advance past a failed gate.
 
 | Task | Owner | Load |
 |---|---|---|
-| MCP server exposing project digest, XSpec, asset list and status write-back | A | M |
+| HTTP API for project digest, XSpec by section, asset list and status write-back, with an MCP wrapper | A | M |
 | Token issuing and revoking in project settings | A | S |
 | A build skill for the agent: how to read XSpec and realise it through the Unity MCP | H+A | M |
 | Unity project template the agent builds into (XR rig, input, scene loader) | H | M |
@@ -257,3 +263,269 @@ the spec is wrong, and that is cheap to learn at this point.
   before assets are opened to all accounts.
 - **Generated code safety.** Anything model-written that runs in the browser
   must be sandboxed from the first build.
+
+## 13. Choosing a delivery stack
+
+The Build surface starts with a **Stack** step. It answers one question: what is
+this experience delivered on? Everything downstream (the node palette, the
+validation, the target adapter) reads from that answer.
+
+### What keeps this bounded
+
+Opening the tool to "any technology" has no natural end. Three rules give it one:
+
+- **The framework bounds the catalogue.** CXD already defines the dimensions of
+  an experience: 7 reality planes, 5 senses, 6 presence types, 5 flow stages,
+  4 engagement levels. A capability earns a place only if it serves one of
+  them. Nothing is added because an engine happens to offer it.
+- **One profile per build.** A build targets exactly one delivery profile. A
+  project can hold several builds.
+- **Three tiers for every technology.** A technology is built in, connected or
+  referenced (below). New technologies enter as referenced and are promoted
+  only when real projects keep needing them.
+
+### Delivery profiles
+
+Few on purpose. Each is a target plus the list of capabilities it supports.
+
+| Profile | Target | Runs on |
+|---|---|---|
+| **Web immersive** | Three.js runtime, WebXR | Any browser; headset browser for VR |
+| **Quest VR** | Unity boilerplate, VR mode | Meta Quest, standalone |
+| **Quest mixed reality** | Unity boilerplate, passthrough mode | Meta Quest, standalone |
+
+Later candidates, each a new profile and not a new product: mobile AR, PC VR,
+projection or dome, live-visual engines.
+
+### The three tiers
+
+| Tier | Meaning | What the designer gets |
+|---|---|---|
+| **Built in** | The kit has a prefab for it on this profile | A node that works in the prototype |
+| **Connected** | An outside service or device with an integration CXD or the agent can call | A node that works once the connection is set up |
+| **Referenced** | No integration. CXD records the choice and what it needs | A node marked "handled outside the build", a link to the technology, and a Plan task for a person |
+
+The referenced tier is what lets the canvas cover the whole experience without
+CXD having to build all of it. A scent diffuser or an EEG headband can sit in
+the design, appear in the plan and be cued at the right moment, long before
+anything drives it automatically.
+
+### How the framework maps to technology
+
+| Dimension | Capability | Web immersive | Quest VR | Quest MR |
+|---|---|---|---|---|
+| VR plane | Immersive world | Built in | Built in | n/a |
+| MR / AR plane | Passthrough, room surfaces, anchors | Referenced | n/a | Built in |
+| PR plane | Physical space, props, set | Referenced | Referenced | Referenced |
+| GR plane | Generated images, voice, music at build time | Connected | Connected | Connected |
+| GR plane | Generation while the experience runs | Later | Later | Later |
+| BR plane | Biosignal as a 0 to 1 input | Built in (input), device referenced | same | same |
+| CR plane | Guidance, prompts, pacing, silence | Built in | Built in | Built in |
+| Visual, auditory | Stimuli | Built in | Built in | Built in |
+| Haptic | Controller vibration | Limited | Built in | Built in |
+| Olfactory, gustatory | Scent, taste | Referenced, cued | Referenced, cued | Referenced, cued |
+| Social presence | Several people in one experience | Later | Later | Later |
+
+Two patterns in that table do most of the work:
+
+- **Signal input.** Biosignals, OSC, a custom sensor: the kit accepts any of
+  them as one normalised value between 0 and 1. The device is referenced; the
+  input is built in. A heart-rate strap and a breath belt are the same node.
+- **Facilitator cue.** Anything physical (scent, taste, a prop, a touch from a
+  guide) is a cue node. It fires at the right moment and appears on a printed
+  cue sheet, and later it can drive a device.
+
+### Requirements
+
+- **R14.** The assistant proposes a profile from the framing: the enabled
+  reality planes and their interface notes, sensory intensities, presence
+  levels. The designer confirms or changes it.
+- **R15.** The node palette shows only what the chosen profile supports, with
+  each node's tier visible.
+- **R16.** A node whose capability is referenced never blocks a build. It
+  compiles to a cue and creates a Plan task.
+- **R17.** Changing profile re-validates the graph and lists what stops working,
+  before anything is changed.
+- **R18.** The technology registry (capability, tier per profile, link, setup
+  note) is data, not code, so adding a referenced technology needs no release.
+
+## 14. The Unity Cyberdelic boilerplate
+
+A ready project the agent builds into, so that it never starts from an empty
+editor and never touches project settings.
+
+### What it contains
+
+| Part | Contents |
+|---|---|
+| **Project template** | One pinned Unity LTS version, URP, OpenXR with the XR Interaction Toolkit, player and quality settings tuned for Quest, an XR rig, a bootstrap scene |
+| **Build profiles** | Quest VR, Quest mixed reality, desktop simulator (no headset needed) |
+| **CXD kit** | A separate Unity package holding every prefab, shader and script in section 15 |
+| **Catalogue** | One JSON file describing each prefab: id, node type, parameters with ranges, profiles supported, performance cost |
+| **Spec player** | Reads an Experience Spec and assembles the scene from the kit (built after the first agent-only runs show which parts are mechanical) |
+| **Agent guide** | Instructions in the repo for the building agent: how to read the spec, the order of work, what it may not change |
+| **Sample experience** | One short complete experience built only from the kit, as a reference and a smoke test |
+
+Passthrough on Quest is expected to come from Unity's Meta OpenXR package on
+the OpenXR stack. That needs confirming on the chosen Unity version before the
+mixed reality profile is promised.
+
+### Requirements
+
+- **R19.** The catalogue is the single source of truth. The same file fills the
+  node inspector in CXD, the Three.js runtime's component list and the Unity
+  kit. A prefab that is not in the catalogue cannot be placed from the canvas.
+- **R20.** The spec never names an SDK. It names capabilities; the template
+  decides how each is implemented.
+- **R21.** The agent composes from the kit first. It writes new code or shaders
+  only for what the kit cannot express, guided by the node's intent field, and
+  puts them in the project, never in the kit.
+- **R22.** The agent may not change packages, player settings or build
+  profiles.
+- **R23.** The kit is versioned separately from the template, and a spec
+  records the kit version it was built against.
+- **R24.** Every prefab has a stated performance cost, and the spec player
+  refuses a scene that exceeds the profile's budget.
+- **R25.** Safety is in the template, not left to the agent: a global
+  intensity limit, a flashing-light guard, a comfort vignette, and a pause and
+  exit menu that is always reachable.
+
+## 15. Prefab kit, first version
+
+Grouped by what the framework asks for. **Core** prefabs are the first version;
+the rest follow once those are proven. Each has a matching component in the
+Three.js runtime unless marked Unity only.
+
+### Structure
+
+| Prefab | What it does | Tier |
+|---|---|---|
+| Experience root | Loads the spec, owns global state and the intensity limit | Core |
+| Scene loader | Loads and unloads scenes with a transition | Core |
+| Moment sequencer | Runs the moments of a scene in order, by duration or exit condition | Core |
+| Stage marker | Marks the flow stage (preparation, induction, journey, peak, integration) and sets the global intensity curve | Core |
+| Variable store | Shared values that nodes read and write | Core |
+| Transition | Fade, dissolve, portal | Core |
+
+### Triggers
+
+| Prefab | Fires when | Tier |
+|---|---|---|
+| Timer | A time elapses | Core |
+| Gaze dwell | The participant looks at something for a set time | Core |
+| Proximity zone | They enter or leave a volume | Core |
+| Controller input | A button, trigger or grip is used | Core |
+| Stillness | Head and hands stay below a movement threshold | Core |
+| Signal input | An outside value (biosignal, OSC) crosses a threshold | Core |
+| Facilitator trigger | A guide presses a button on a companion page | Later |
+| Voice level | Microphone loudness crosses a threshold | Later |
+| Hand pose | A hand gesture is held (Unity only) | Later |
+
+### Environments
+
+| Prefab | What it is | Tier |
+|---|---|---|
+| Void | Gradient sky with no ground, for abstract spaces | Core |
+| Horizon | A simple endless landscape with a sky | Core |
+| Tunnel | A corridor or passage with forward motion | Core |
+| Particle field | Dense surrounding particles as the space itself | Core |
+| Passthrough window | A portal between the room and a virtual space (Quest MR) | Later |
+| Room surface | Content anchored to real walls, floor or table (Quest MR) | Later |
+| 360 media sphere | A photo or video wrapped around the participant | Later |
+
+### Visual stimuli
+
+| Prefab | What it does | Tier |
+|---|---|---|
+| Particle presets | Drift, burst, swarm, rain, embers, with colour and density | Core |
+| Kaleidoscope surface | Mirrored, fractal or tiling shader on any surface | Core |
+| Flow ribbons | Ribbons following a flow field | Core |
+| Light pulse | Rhythmic light, held under the flashing-light guard | Core |
+| Atmosphere volume | Fog, colour grade and bloom for a region | Core |
+| Audio-reactive material | A material whose parameters follow the sound | Core |
+| Hand trails | Light trails that follow the hands | Later |
+| Glyph reveal | Text or symbols that appear and dissolve | Later |
+| Media panel | An image or video on a surface | Later |
+
+### Audio
+
+| Prefab | What it does | Tier |
+|---|---|---|
+| Spatial source | A sound at a place in space | Core |
+| Ambient bed | Layered background sound that crossfades by stage | Core |
+| Voice guidance | Plays narration, with captions | Core |
+| Tone generator | Binaural or isochronic tones at a set frequency | Core |
+| Audio analyser | Turns the sound into values other nodes can use | Core |
+| Duck and silence | Lowers or removes sound for a moment | Later |
+
+### Haptic
+
+| Prefab | What it does | Tier |
+|---|---|---|
+| Pulse pattern | A named vibration pattern on the controllers | Core |
+| Heartbeat | A rhythmic pulse at a set or signal-driven tempo | Later |
+| Audio-synced haptics | Vibration that follows a sound | Later |
+
+### Body and presence
+
+| Prefab | Serves | What it does | Tier |
+|---|---|---|---|
+| Breath pacer | Embodied | A visual and sound guide to a breathing rhythm | Core |
+| Responsive object | Environmental | Something that reacts when looked at or approached | Core |
+| Interactable | Active | Something that can be touched, grabbed or thrown | Core |
+| Body aura | Embodied | A glow or field that follows the body | Later |
+| Air brush | Active, co-creator | Drawing in space with the hands | Later |
+| Shared presence | Social | Several people in one space (needs networking) | Later |
+
+### Guidance and safety
+
+| Prefab | What it does | Tier |
+|---|---|---|
+| Intensity limiter | Global cap on brightness, motion and loudness | Core |
+| Flashing-light guard | Blocks flash rates in the photosensitive range | Core |
+| Comfort vignette | Narrows the view during motion | Core |
+| Pause and exit | A menu that is always reachable | Core |
+| Recentre | Resets position inside the play boundary | Core |
+| Facilitator cue | Sends a cue for anything physical and writes the cue sheet | Core |
+| Session log | Records when each moment ran, for playtest notes back to CXD | Core |
+
+That is 38 core prefabs. The count matters less than the rule behind it: each
+one is there because a framework dimension needs it.
+
+## 16. Added workstreams
+
+### F. Stack and technology registry
+
+| Task | Owner | Load |
+|---|---|---|
+| Decide the capability list from the framework dimensions | H | M |
+| Registry schema and first entries (capability, tier per profile, link, setup note) | H+A | S |
+| Stack step in the Build surface, with the assistant's proposal from framing | A | M |
+| Palette filtering and tier badges by profile | A | S |
+| Referenced nodes compile to cues and create Plan tasks | A | S |
+| Cue sheet export | A | S |
+
+### G. Unity boilerplate and kit
+
+| Task | Owner | Load |
+|---|---|---|
+| Pick the Unity LTS version and confirm passthrough on the OpenXR stack | H | S |
+| Project template: packages, settings, XR rig, three build profiles | H | M |
+| Catalogue schema, shared by CXD, the web runtime and Unity | H+A | M |
+| Structure, trigger and safety prefabs | H+A | L |
+| Environment, visual and audio prefabs, tuned on a Quest | H | L |
+| Matching Three.js components for every core prefab | A | L |
+| Agent guide for building from a spec with the kit | H+A | M |
+| Sample experience built only from the kit | H | M |
+| Spec player that assembles a scene without the agent | A | L |
+
+The visual and audio prefabs are the largest human load in the whole plan.
+They carry the look and feel, they have to be tuned on the device, and an agent
+cannot judge them.
+
+### Change to the smallest slice (section 10)
+
+Add one step before the Unity run: build the template with five prefabs (scene
+loader, moment sequencer, timer, particle presets, spatial source) and a
+five-entry catalogue. The Unity test then measures what the real design is:
+an agent composing from a kit, not an agent starting from nothing.
