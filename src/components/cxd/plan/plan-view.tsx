@@ -46,7 +46,9 @@ import type { PlanViewType, TaskFilter, TaskPriority, TaskStatus } from '@/types
 import { FaceTagSelector } from './face-tag-selector';
 import { AssigneeMultiSelect } from './assignee-multi-select';
 import { serializeAssignees } from './assignee-utils';
-import { LayoutGrid, Table as TableIcon, Calendar, GanttChart, Plus, Archive, Milestone, X } from 'lucide-react';
+import { LayoutGrid, Table as TableIcon, Calendar, GanttChart, Plus, Archive, Milestone, X, Orbit } from 'lucide-react';
+import { MissionControlView } from './mission-control-view';
+import type { McBoard, McTask } from '@/lib/nexus/mission-control';
 import { v4 as uuidv4 } from 'uuid';
 import { VersionsView } from './versions-view';
 import { VersionDetailPanel } from './version-detail-panel';
@@ -56,7 +58,7 @@ export function PlanView() {
   const [activeView, setActiveView] = useState<PlanViewType>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('cxd-plan-view');
-      if (saved && ['kanban', 'table', 'timeline', 'calendar', 'archive', 'versions'].includes(saved)) {
+      if (saved && ['kanban', 'table', 'timeline', 'calendar', 'archive', 'versions', 'mission'].includes(saved)) {
         return saved as PlanViewType;
       }
     }
@@ -121,6 +123,29 @@ export function PlanView() {
 
   const project = useCXDStore(state => state.getCurrentProject());
   const versions = useCXDStore(state => state.getVersions());
+
+  // Mission Control (platform D362): the tasks of the Nexus team project that links this canvas.
+  // 'none' when no team project links it or the bridge is off; the tab is then hidden.
+  const projectId = project?.id ?? null;
+  const [missionBoard, setMissionBoard] = useState<McBoard | 'loading' | 'none'>('loading');
+  const loadMission = useCallback(async () => {
+    if (!projectId) return setMissionBoard('none');
+    try {
+      const response = await fetch(`/api/nexus/mission-control/${projectId}`, { cache: 'no-store' });
+      setMissionBoard(response.ok ? ((await response.json()) as McBoard) : 'none');
+    } catch {
+      setMissionBoard('none');
+    }
+  }, [projectId]);
+  useEffect(() => {
+    void loadMission();
+  }, [loadMission]);
+  useEffect(() => {
+    if (activeView === 'mission' && missionBoard === 'none') setActiveView('versions');
+  }, [activeView, missionBoard]);
+  const changeMissionTask = useCallback((task: McTask) => {
+    setMissionBoard((board) => (typeof board === 'object' ? { ...board, tasks: board.tasks.map((one) => (one.id === task.id ? task : one)) } : board));
+  }, []);
   const { syncAddElement, syncRemoveElement } = useCollaborationContext();
 
   // Pre-select roadmap version when opening Add Task dialog from versions view
@@ -271,6 +296,12 @@ export function PlanView() {
                 <Archive className="w-4 h-4" />
                 Archive
               </TabsTrigger>
+              {typeof missionBoard === 'object' && (
+                <TabsTrigger value="mission" className="gap-2" title="Tasks from Cyberdelic Nexus Mission Control">
+                  <Orbit className="w-4 h-4" />
+                  Mission Control
+                </TabsTrigger>
+              )}
             </TabsList>
           </Tabs>
           <span className="text-sm text-muted-foreground">
@@ -454,6 +485,9 @@ export function PlanView() {
                 setSelectedTaskId(null);
               }}
             />
+          )}
+          {activeView === 'mission' && typeof missionBoard === 'object' && projectId && (
+            <MissionControlView projectId={projectId} board={missionBoard} onReload={loadMission} onTaskChange={changeMissionTask} />
           )}
           {activeView === 'archive' && (
             <ArchiveView

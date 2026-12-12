@@ -36,6 +36,16 @@ import type { CXDProject } from '@/types/cxd-schema';
 import type { CanvasElement } from '@/types/canvas-elements';
 import type { WritebackPatch } from './bridge-validate';
 
+/**
+ * What this module applies. The LifeOS bridge (bridge-validate.ts) sends only status and a due
+ * day; the Nexus Mission Control route (platform D362) may also set a priority, or clear the
+ * priority or due day with null. Each route validates its own body before calling here.
+ */
+export type ApplyPatch = Omit<WritebackPatch, 'dueDate'> & {
+  dueDate?: string | null;
+  priority?: 'low' | 'medium' | 'high' | 'urgent' | null;
+};
+
 // Origin tag for our transact() calls. The client-side updateHandler in
 // supabase-yjs-provider.ts only skips broadcasting local updates for origins
 // 'remote' | 'initialization' | 'persistence' | (object instances, e.g.
@@ -62,7 +72,7 @@ export async function applyTaskWriteback(params: {
   projectId: string;
   elementId: string;
   taskKey: string | null;
-  patch: WritebackPatch;
+  patch: ApplyPatch;
 }): Promise<ApplyResult> {
   const { projectId, elementId, taskKey, patch } = params;
   const admin = getSupabaseAdmin();
@@ -126,6 +136,7 @@ export async function applyTaskWriteback(params: {
         const taskMetadataPatch: Record<string, unknown> = {};
         if (patch.status !== undefined) taskMetadataPatch.status = patch.status;
         if (patch.dueDate !== undefined) taskMetadataPatch.dueDate = patch.dueDate;
+        if (patch.priority !== undefined) taskMetadataPatch.priority = patch.priority;
         applyElementUpdates(yEl, { taskMetadata: taskMetadataPatch } as Partial<CanvasElement>);
       } else {
         // Sub-checkbox: rewrite the matching markdown line's checkbox state.

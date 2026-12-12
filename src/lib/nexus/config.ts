@@ -35,6 +35,17 @@ export function getTierReadConfig(): { url: string; credential: string } | null 
   return { url: new URL('/api/handoff/tier', issuer).toString(), credential };
 }
 
+/**
+ * Where and how to read and edit a linked team project's Mission Control tasks (platform D362):
+ * the platform's /api/canvas/team-tasks with NEXUS_TEAM_TASKS_CREDENTIAL. null when unset.
+ */
+export function getTeamTasksConfig(): { base: string; credential: string } | null {
+  const issuer = readUrl('NEXUS_ISSUER');
+  const credential = process.env.NEXUS_TEAM_TASKS_CREDENTIAL;
+  if (!issuer || !credential) return null;
+  return { base: new URL('/api/canvas/team-tasks', issuer).toString(), credential };
+}
+
 export function isBridgeListingEnabled(): boolean {
   return Boolean(process.env.NEXUS_BRIDGE_TOKEN);
 }
