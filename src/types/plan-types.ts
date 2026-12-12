@@ -235,7 +235,7 @@ export type PlanViewConfig =
   | TimelineViewConfig 
   | CalendarViewConfig;
 
-export type PlanViewType = 'kanban' | 'table' | 'timeline' | 'calendar' | 'archive' | 'versions';
+export type PlanViewType = 'kanban' | 'table' | 'timeline' | 'calendar' | 'archive' | 'versions' | 'mission';
 
 // ============================================================================
 // FILTER & QUERY TYPES
