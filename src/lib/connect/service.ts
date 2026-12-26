@@ -55,7 +55,7 @@ export async function listProjects({ supabase, principal }: ConnectContext): Pro
 }
 
 /** The only way to a project's content. Checks the key's own limit, then live access. */
-export async function openProject({ supabase, principal }: ConnectContext, projectId: string): Promise<{ spec: XSpec; role: string; updatedAt: string | null }> {
+export async function openProject({ supabase, principal }: ConnectContext, projectId: string): Promise<{ spec: XSpec; project: CXDProject; role: string; updatedAt: string | null }> {
   // One message for "not yours" and "does not exist", so ids cannot be probed.
   const closed = new ConnectError('No project with that id is open to this key. Use list_projects to see the ones that are.');
   if (!UUID.test(projectId)) throw closed;
@@ -69,7 +69,7 @@ export async function openProject({ supabase, principal }: ConnectContext, proje
   if (!data) throw closed;
   // The row's id and name win over the copies inside the document.
   const project = { ...(data.project_data as object | null), id: data.id, name: data.name } as CXDProject;
-  return { spec: compileXSpec(project), role: access.role, updatedAt: data.updated_at };
+  return { spec: compileXSpec(project), project, role: access.role, updatedAt: data.updated_at };
 }
 
 export async function getOverview(ctx: ConnectContext, projectId: string) {
@@ -82,7 +82,9 @@ export async function getOverview(ctx: ConnectContext, projectId: string) {
     limits: spec.limits,
     contains: {
       canvasSections: spec.canvas.sections.length, canvasTables: spec.canvas.tables.length,
-      canvasRelations: spec.canvas.relations.length, assets: spec.assets.length, tasks: spec.tasks.length,
+      canvasRelations: spec.canvas.relations.length,
+      images: spec.assets.filter((a) => a.kind === 'image').length, documents: spec.assets.filter((a) => a.kind === 'file').length,
+      links: spec.assets.filter((a) => a.kind === 'link').length, tasks: spec.tasks.length,
     },
     gaps: spec.gaps.length,
   };

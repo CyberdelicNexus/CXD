@@ -72,5 +72,22 @@ check(!/data:|base64|javascript:|secret draft/.test(JSON.stringify(bad)), 'embed
 check(bad.gaps.some((g) => g.code === 'asset-embedded') && bad.gaps.some((g) => g.code === 'asset-bad-url'), 'and are reported as gaps');
 check(plainText('<p>a &amp; b</p><p>2 &lt; 3</p>') === 'a & b\n2 < 3', 'editor HTML becomes plain text');
 
+console.log('Pictures and documents');
+const stageName = empty.experienceFlowStages?.[3]?.name ?? 'Peak';
+const visual = compileXSpec({ ...empty, canvasLayout: { edges: [], elements: [
+  { ...base, id: 'hex', type: 'board', childBoardId: 'mood', title: `${stageName} moodboard` },
+  { ...base, id: 'hex2', type: 'board', childBoardId: 'inner', boardId: 'mood', title: 'Colour' },
+  { ...base, id: 'loop', type: 'board', childBoardId: 'loop-b', boardId: 'loop-b', title: 'Loop' },
+  { ...base, id: 'box', type: 'container', boardId: 'mood', label: 'Hands' },
+  { ...base, id: 'p1', type: 'image', boardId: 'mood', containerId: 'box', src: 'https://x.test/a.webp', description: 'Hands dissolve', storyboard: true },
+  { ...base, id: 'p2', type: 'image', boardId: 'inner', src: 'data:image/png;base64,AAAA' },
+  { ...base, id: 'p3', type: 'image', boardId: 'loop-b', src: 'https://x.test/b.webp' },
+  { ...base, id: 'p4', type: 'image', src: 'https://x.test/c.webp' },
+] as never } }).assets;
+const at = (i: string) => visual.find((a) => a.sourceId === i)!;
+check(at('p1').location.join('>') === `${stageName} moodboard>Hands` && at('p1').stage === stageName && at('p1').storyboard && at('p1').label === 'Hands dissolve', 'a storyboard frame knows its caption, place and stage');
+check(at('p2').location.join('>') === `${stageName} moodboard>Colour` && at('p2').stage === stageName && at('p2').url === null, 'a picture two boards deep still finds its stage, and an embedded one is listed without its bytes');
+check(at('p3').location.join('>') === 'Loop' && at('p4').stage === null && at('p4').location.length === 0, 'a board inside itself does not hang, and a loose picture claims no stage');
+
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed');
 process.exit(failures ? 1 : 0);

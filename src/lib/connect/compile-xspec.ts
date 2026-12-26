@@ -179,16 +179,59 @@ export function compileXSpec(project: CXDProject): XSpec {
   }).sort((a, b) => (a.sourceId < b.sourceId ? -1 : 1));
 
   // ── Assets: by URL only, never inline ──
+  const boardElement = new Map(elements.filter((e): e is BoardElement => e.type === 'board').map((e) => [e.childBoardId, e]));
+  const olderParent = new Map(olderBoards.map((b) => [b.id, b.parentBoardId]));
+  const locationOf = (e: CanvasElement): string[] => {
+    const path: string[] = [];
+    const seen = new Set<string>();
+    let at: CanvasElement | undefined = e;
+    let boardId: string | null | undefined = e.boardId;
+    while (at || boardId) {
+      const box: CanvasElement | undefined = at?.containerId ? byId.get(at.containerId) : undefined;
+      if (box && !seen.has(box.id)) {
+        seen.add(box.id);
+        path.unshift(elementText(box));
+        at = box;
+        boardId = box.boardId ?? boardId;
+        continue;
+      }
+      if (!boardId || seen.has(boardId)) break;
+      seen.add(boardId);
+      path.unshift(boardTitle.get(boardId) ?? '');
+      at = boardElement.get(boardId);
+      boardId = at ? at.boardId : olderParent.get(boardId);
+    }
+    return path.filter(Boolean);
+  };
+  const notWord = new RegExp('[^\\p{L}\\p{N}]+', 'u');
+  const words = (s: string) => ` ${key(s).split(notWord).filter(Boolean).join(' ')} `;
+  // The nearest place that names one stage wins, so "Peak" inside "Journey boards" is Peak.
+  const stageAt = (location: string[]): string | null => {
+    for (const place of location.slice().reverse()) {
+      const named = stages.filter((s) => words(place).includes(words(s.name)));
+      if (named.length === 1) return named[0].name;
+      if (named.length > 1) return null;
+    }
+    return null;
+  };
   const assets: XSpec['assets'] = [];
   for (const e of elements) {
     if (e.type !== 'image' && e.type !== 'link') continue;
     const url = (e.type === 'image' ? e.src : e.url) ?? '';
-    const label = elementText(e) || 'Untitled';
+    const label = elementText(e) || (e.type === 'link' && plainText(e.fileName)) || 'Untitled';
+    const location = locationOf(e);
+    const place = { location, stage: stageAt(location), storyboard: e.type === 'image' && e.storyboard === true };
     if (!url) gap('asset-missing', `"${label}" has no image yet`, e.id);
-    else if (/^data:/i.test(url)) gap('asset-embedded', `"${label}" is embedded in the project and has to be uploaded first`, e.id);
+    else if (/^data:/i.test(url)) {
+      gap('asset-embedded', `"${label}" is stored inside the project, so it can be viewed but has no address`, e.id);
+      if (e.type === 'image') assets.push({ sourceId: e.id, label, url: null, kind: 'image', ...place });
+    }
     else if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) gap('asset-bad-url', `"${label}" has an address that cannot be used`, e.id);
-    else assets.push({ sourceId: e.id, label, url, kind: e.type === 'image' ? 'image' : e.linkMode === 'file' ? 'file' : 'link' });
+    else assets.push({ sourceId: e.id, label, url, kind: e.type === 'image' ? 'image' : e.linkMode === 'file' ? 'file' : 'link', ...place });
   }
+  // Pictures from one board stay together, in reading order.
+  const placeKey = (a: XSpec['assets'][number]) => a.location.join('\n');
+  assets.sort((a, b) => (placeKey(a) < placeKey(b) ? -1 : placeKey(a) > placeKey(b) ? 1 : 0));
 
   const tasks = elements.filter(isTask).filter((t) => !t.taskMetadata?.isArchived).map((t) => ({
     sourceId: t.id,
