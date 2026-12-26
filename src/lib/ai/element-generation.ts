@@ -154,7 +154,7 @@ export const BOARD_HEX_COLORS: Record<(typeof TINT_COLORS)[number], string> = {
   violet: '#4B1B6B',
   ocean: '#0B3D63',
   emerald: '#0B5138',
-  sunset: '#6B2E0B',
+  sunset: '#312A7A',
   rose: '#6B1B3E',
   glacier: '#17506B',
 };
@@ -170,8 +170,8 @@ export const INSPECTOR_SECTION_IDS = [
  * near-black with only a hint of the family hue: a note is a surface to read
  * text on, and on this canvas the colour belongs to rings, headings and
  * connectors. The earlier mid-saturation fills glared against the background.
- * Sunset is the exception on hue: orange that dark reads as brown, so its card
- * is dusk indigo and the orange stays on its rings, headings and connectors.
+ * Sunset is the exception on hue: orange that dark reads as brown, so its card and portal
+ * are dusk indigo and the orange stays on its rings, headings and connectors.
  */
 export const TINT_GRADIENTS: Record<Tint, string> = {
   violet: 'linear-gradient(135deg, #140A20 0%, #22113A 55%, #0C162E 100%)',
