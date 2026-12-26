@@ -4,10 +4,11 @@ import type { TemplateDefinition } from './templates';
 import {
   title, caption, divider, note, board, shape, storyboard, edge, zone, block,
   moodboardInterior, researchInterior, personaInterior, inspirationInterior,
-  NOTE_TEAL, NOTE_ROSE, NOTE_VIOLET, NOTE_EMERALD, WARM_SUN, WARM_FIRE,
+  NOTE_TEAL, NOTE_ROYAL, NOTE_VIOLET, NOTE_EMERALD, NOTE_PURPLE,
   BOARD_W, BOARD_H, NOTE_W, NOTE_H, BLOCK_W,
   type Fam,
 } from './templates-quickstart';
+import { HEX } from './hexagon-gradients';
 
 // ─── One template per experience element, plus the generic flow/timeline pair ─
 // Each anchors an experienceBlock (live framing data) and radiates the
@@ -80,7 +81,7 @@ const desiredChange = quadrantTemplate(
   'Name the shift you are designing for. One card per kind of change — write the evidence you would accept as proof.',
   [
     { title: 'Insights', emoji: '💡', fill: NOTE_EMERALD, body: 'What should they realise that they did not before?' },
-    { title: 'Feelings', emoji: '💗', fill: NOTE_ROSE, body: 'What should they feel, during and after?' },
+    { title: 'Feelings', emoji: '💗', fill: NOTE_ROYAL, body: 'What should they feel, during and after?' },
     { title: 'States', emoji: '🌀', fill: NOTE_VIOLET, body: 'What state should they move into?' },
     { title: 'Knowledge', emoji: '📚', fill: NOTE_TEAL, body: 'What should they be able to do or explain afterwards?' },
   ],
@@ -100,12 +101,12 @@ const humanContext: TemplateDefinition = {
     caption('hc-c', 40, 88, 'Start from the person, not the product. Fill the three cards, then open a persona hexagon to build them out.'),
     block('hc-hub', 'humanContext', 'Human Context', 40, 200),
     note('hc-n1', 560, 200, 'Audience Needs', '🧩', NOTE_TEAL, 'What do they actually need — not what we want to give them?'),
-    note('hc-n2', 900, 200, 'Audience Desires', '✨', NOTE_ROSE, 'What do they wish for, even if they would not say it out loud?'),
+    note('hc-n2', 900, 200, 'Audience Desires', '✨', NOTE_ROYAL, 'What do they wish for, even if they would not say it out loud?'),
     note('hc-n3', 1240, 200, 'Their Role', '🎭', NOTE_VIOLET, 'Observer, participant, co-creator, architect? How much agency?'),
     divider('hc-div', 560, 600, 1500, 600, 'rgba(96,165,250,0.25)'),
-    board('hc-p1', 620, 660, 'Persona A', '#F472B6'),
-    board('hc-p2', 900, 660, 'Persona B', '#8B5CF6'),
-    board('hc-p3', 1180, 660, 'Interviews', '#22D3EE'),
+    board('hc-p1', 620, 660, 'Persona A', HEX.magenta),
+    board('hc-p2', 900, 660, 'Persona B', HEX.violet),
+    board('hc-p3', 1180, 660, 'Interviews', HEX.cyan),
     ...personaInterior('hci-a', 'hc-p1-child', 'Persona A'),
     ...personaInterior('hci-b', 'hc-p2-child', 'Persona B'),
     ...researchInterior('hci-r', 'hc-p3-child'),
@@ -120,7 +121,7 @@ const humanContext: TemplateDefinition = {
 
 // ─── 3. Reality Planes ───────────────────────────────────────────────────────
 
-const REALITY_HEX = ['#8B5CF6', '#22D3EE', '#F97316', '#EC4899', '#34D399', '#6366F1', '#F472B6'];
+const REALITY_HEX = [HEX.violet, HEX.cyan, HEX.dusk, HEX.pink, HEX.emerald, HEX.indigo, HEX.magenta];
 const REALITY_ITEMS = [
   { title: 'Physical', hex: REALITY_HEX[0] },
   { title: 'Virtual', hex: REALITY_HEX[1] },
@@ -151,11 +152,11 @@ const realityPlanes: TemplateDefinition = {
 // ─── 4. Sensory Domains ──────────────────────────────────────────────────────
 
 const SENSORY_ITEMS = [
-  { title: 'Visual', hex: '#EC4899' },
-  { title: 'Auditory', hex: '#8B5CF6' },
-  { title: 'Olfactory', hex: '#22D3EE' },
-  { title: 'Gustatory', hex: '#6366F1' },
-  { title: 'Haptic', hex: '#F97316' },
+  { title: 'Visual', hex: HEX.pink },
+  { title: 'Auditory', hex: HEX.violet },
+  { title: 'Olfactory', hex: HEX.cyan },
+  { title: 'Gustatory', hex: HEX.indigo },
+  { title: 'Haptic', hex: HEX.dusk },
 ];
 
 const sensoryDomains: TemplateDefinition = {
@@ -186,12 +187,12 @@ const sensoryDomains: TemplateDefinition = {
 // ─── 5. Presence Types ───────────────────────────────────────────────────────
 
 const PRESENCE_ITEMS = [
-  { title: 'Mental', hex: '#22D3EE' },
-  { title: 'Emotional', hex: '#F472B6' },
-  { title: 'Social', hex: '#8B5CF6' },
-  { title: 'Embodied', hex: '#34D399' },
-  { title: 'Environmental', hex: '#F97316' },
-  { title: 'Active', hex: '#60A5FA' },
+  { title: 'Mental', hex: HEX.cyan },
+  { title: 'Emotional', hex: HEX.magenta },
+  { title: 'Social', hex: HEX.violet },
+  { title: 'Embodied', hex: HEX.emerald },
+  { title: 'Environmental', hex: HEX.dusk },
+  { title: 'Active', hex: HEX.blue },
 ];
 
 const presenceTypes: TemplateDefinition = {
@@ -225,7 +226,7 @@ const stateMapping = quadrantTemplate(
   'States are what happens DURING. Write how you will trigger each one — the cue, the moment, the mechanism.',
   [
     { title: 'Cognitive', emoji: '🧠', fill: NOTE_TEAL, body: 'Mental states and thought patterns. How do you trigger this?' },
-    { title: 'Emotional', emoji: '💗', fill: NOTE_ROSE, body: 'Feeling states and affects. How do you trigger this?' },
+    { title: 'Emotional', emoji: '💗', fill: NOTE_ROYAL, body: 'Feeling states and affects. How do you trigger this?' },
     { title: 'Somatic', emoji: '🫀', fill: NOTE_EMERALD, body: 'Body states and sensations. How do you trigger this?' },
     { title: 'Relational', emoji: '🫂', fill: NOTE_VIOLET, body: 'Connection with self, others, world. How do you trigger this?' },
   ],
@@ -240,8 +241,8 @@ const traitMapping = quadrantTemplate(
   'Traits are what REMAINS. Map what they carry home, and how the experience reinforces it.',
   [
     { title: 'Cognitive', emoji: '🧠', fill: NOTE_VIOLET, body: 'Lasting mental patterns. How do you reinforce this?' },
-    { title: 'Emotional', emoji: '💗', fill: NOTE_ROSE, body: 'Enduring emotional capacities. How do you reinforce this?' },
-    { title: 'Somatic', emoji: '🫀', fill: WARM_SUN, body: 'Embodied habits and responses. How do you reinforce this?' },
+    { title: 'Emotional', emoji: '💗', fill: NOTE_ROYAL, body: 'Enduring emotional capacities. How do you reinforce this?' },
+    { title: 'Somatic', emoji: '🫀', fill: NOTE_PURPLE, body: 'Embodied habits and responses. How do you reinforce this?' },
     { title: 'Relational', emoji: '🫂', fill: NOTE_TEAL, body: 'Transformed ways of relating. How do you reinforce this?' },
   ],
   ['sunset', 'rose', 'violet', 'ocean'],
@@ -253,8 +254,8 @@ const FLOW_STAGES: { key: string; label: string; fam: Fam; cap: string; emoji: s
   { key: 'prep', label: 'Preparation', fam: 'violet', cap: 'Before it begins: expectation, arrival, priming.', emoji: '🎒', fill: NOTE_VIOLET },
   { key: 'ind', label: 'Induction', fam: 'ocean', cap: 'Crossing the threshold. How does ordinary become other?', emoji: '🚪', fill: NOTE_TEAL },
   { key: 'jrn', label: 'Journey', fam: 'emerald', cap: 'The body of the experience — build, vary, sustain.', emoji: '🧭', fill: NOTE_EMERALD },
-  { key: 'peak', label: 'Peak', fam: 'sunset', cap: 'The moment everything is built toward.', emoji: '🔥', fill: WARM_FIRE },
-  { key: 'int', label: 'Integration', fam: 'rose', cap: 'Coming back. What do they carry out with them?', emoji: '🌅', fill: NOTE_ROSE },
+  { key: 'peak', label: 'Peak', fam: 'sunset', cap: 'The moment everything is built toward.', emoji: '🔥', fill: NOTE_ROYAL },
+  { key: 'int', label: 'Integration', fam: 'rose', cap: 'Coming back. What do they carry out with them?', emoji: '🌅', fill: NOTE_ROYAL },
 ];
 
 const experienceFlow: TemplateDefinition = {
@@ -307,7 +308,7 @@ const uxFlowChart: TemplateDefinition = {
     shape('ux-yes', 1160, 180, 200, 100, 'rectangle', 'Happy path', flowNode('rgba(12,10,22,0.85)', 'linear-gradient(90deg, #34D399, #22D3EE)')),
     shape('ux-no', 1160, 630, 200, 100, 'rectangle', 'Fallback', flowNode('rgba(12,10,22,0.85)', 'linear-gradient(90deg, #FB7185, #F472B6)')),
     shape('ux-end', 1460, 380, 150, 150, 'circle', 'Done', flowNode('linear-gradient(135deg, #0F2230 0%, #0F3A3A 100%)', '#34D399')),
-    note('ux-n', 1700, 330, 'Edge Cases', '⚠️', WARM_FIRE, 'What breaks this flow? List the states you still owe a design.'),
+    note('ux-n', 1700, 330, 'Edge Cases', '⚠️', NOTE_ROYAL, 'What breaks this flow? List the states you still owe a design.'),
   ] as CanvasElement[],
   edges: [
     edge('ux-e1', 'ux-start', 'ux-s1', 'violet'),
@@ -360,7 +361,7 @@ const campaignTimeline: TemplateDefinition = {
         { ...storyboard(`ct-${p.key}-sb`, zx + 40, 620, 320, 250), containerId: `ct-${p.key}` },
       ];
     }),
-    board('ct-assets', 2060, 260, 'Assets', '#8B5CF6'),
+    board('ct-assets', 2060, 260, 'Assets', HEX.violet),
     ...moodboardInterior('cti-a', 'ct-assets-child'),
   ] as CanvasElement[],
   edges: [

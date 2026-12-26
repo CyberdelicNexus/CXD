@@ -2,7 +2,7 @@ import type { CanvasElement, CanvasEdge, ElementStyle, ShapeElement } from '@/ty
 import type { FrameworkStep, TemplateDefinition } from './templates';
 import {
   title, caption, note, block, shape, storyboard, edge, zone, stepStyle, FAM, type Fam,
-  NOTE_TEAL, NOTE_ROSE, NOTE_VIOLET, NOTE_EMERALD, WARM_SUN, WARM_FIRE,
+  NOTE_TEAL, NOTE_ROYAL, NOTE_VIOLET, NOTE_EMERALD, NOTE_PURPLE,
 } from './templates-quickstart';
 
 // ─── Framework templates ──────────────────────────────────────────────────────
@@ -75,7 +75,7 @@ const ICEBERG_LAYERS: { key: string; label: string; fam: Fam; cap: string; noteT
   { key: 'ev', label: 'Event', fam: 'glacier', cap: 'What happened? One visible moment, stated plainly.', noteTitle: 'The Event', body: 'What exactly happened, and who saw it? One sentence, no explanation yet.', emoji: '👁️', fill: NOTE_TEAL },
   { key: 'pa', label: 'Pattern', fam: 'ocean', cap: 'What keeps happening over time? Trends across sessions, audiences, seasons.', noteTitle: 'The Trend', body: 'When has this happened before? Note the rhythm: every run, one audience, one hour.', emoji: '📈', fill: NOTE_TEAL },
   { key: 'st', label: 'Structure', fam: 'violet', cap: 'What produces the pattern? Space, schedule, roles, rules, incentives, tech.', noteTitle: 'The Mechanism', body: 'What in the setup makes this likely? Name a rule, a space, a schedule or a role.', emoji: '⚙️', fill: NOTE_VIOLET },
-  { key: 'mm', label: 'Mental model', fam: 'rose', cap: 'What beliefs hold the structure in place? Yours, the team\u2019s, the audience\u2019s.', noteTitle: 'The Belief', body: 'What must someone believe for this setup to feel normal or right?', emoji: '🧠', fill: NOTE_ROSE },
+  { key: 'mm', label: 'Mental model', fam: 'rose', cap: 'What beliefs hold the structure in place? Yours, the team\u2019s, the audience\u2019s.', noteTitle: 'The Belief', body: 'What must someone believe for this setup to feel normal or right?', emoji: '🧠', fill: NOTE_ROYAL },
 ];
 
 const iceberg: TemplateDefinition = {
@@ -200,7 +200,7 @@ const TOC_ZONES: { key: string; label: string; fam: Fam; cap: string; noteTitle:
   { key: 'in', label: 'Inputs & activities', fam: 'emerald', cap: 'What you bring and what you do. Pair each activity with the resources it needs.', noteTitle: 'Activity', body: 'Which activity, and what does it need? One line each.', emoji: '🛠️', fill: NOTE_EMERALD },
   { key: 'st', label: 'States', fam: 'ocean', cap: 'What participants feel or notice during the experience because of those activities.', noteTitle: 'State evoked', body: 'What should someone feel or notice at this moment?', emoji: '🌊', fill: NOTE_TEAL },
   { key: 'ou', label: 'Outcomes', fam: 'violet', cap: 'What changes in the days and weeks after. Behaviour, relationships, decisions.', noteTitle: 'Outcome', body: 'What will they do differently a few weeks on?', emoji: '🌱', fill: NOTE_VIOLET },
-  { key: 'tr', label: 'Lasting trait', fam: 'rose', cap: 'The change that stays. Write it as the participant would describe themselves a year on.', noteTitle: 'Trait', body: 'A year on, I am someone who\u2026', emoji: '💎', fill: NOTE_ROSE },
+  { key: 'tr', label: 'Lasting trait', fam: 'rose', cap: 'The change that stays. Write it as the participant would describe themselves a year on.', noteTitle: 'Trait', body: 'A year on, I am someone who\u2026', emoji: '💎', fill: NOTE_ROYAL },
 ];
 
 const theoryOfChange: TemplateDefinition = {
@@ -237,7 +237,7 @@ const theoryOfChange: TemplateDefinition = {
         note(`fwt-${z.key}-n`, zx + 36, 420, z.noteTitle, z.emoji, z.fill, z.body, `fwt-${z.key}`),
       ];
     }),
-    note('fwt-as', 800, 960, 'Assumptions to test', '🧪', WARM_SUN, 'Every arrow hides a belief. Which is weakest, and how would you test it cheaply?'),
+    note('fwt-as', 800, 960, 'Assumptions to test', '🧪', NOTE_PURPLE, 'Every arrow hides a belief. Which is weakest, and how would you test it cheaply?'),
     block('fwt-anchor', 'traitMapping', 'Trait Mapping', 1880, 280),
   ] as CanvasElement[],
   edges: [
@@ -288,8 +288,8 @@ const hmwCrazy8: TemplateDefinition = {
 
     ...zone('fwh-q', 40, 280, 1320, 480, 'How Might We…', 'sunset',
       'One question per note. Try several angles: amplify the good, remove the bad, flip an assumption, split it up.'),
-    note('fwh-q1', 76, 410, 'How might we…', '❓', WARM_SUN, '…so that participants feel…', 'fwh-q'),
-    note('fwh-q2', 376, 410, 'How might we…', '🔄', WARM_FIRE, '…without…', 'fwh-q'),
+    note('fwh-q1', 76, 410, 'How might we…', '❓', NOTE_PURPLE, '…so that participants feel…', 'fwh-q'),
+    note('fwh-q2', 376, 410, 'How might we…', '🔄', NOTE_ROYAL, '…without…', 'fwh-q'),
 
     ...zone('fwh-8', 40, 800, 1320, 620, 'Crazy 8s', 'violet',
       'Eight frames, eight minutes, one idea each. Sketch on paper, then upload a photo of each and caption it.'),
@@ -323,9 +323,9 @@ const SCAMPER_LENSES: { key: string; title: string; emoji: string; fill: string;
   { key: 's', title: 'Substitute', emoji: '🔄', fill: NOTE_VIOLET, x: 200, y: 280 },
   { key: 'c', title: 'Combine', emoji: '🧬', fill: NOTE_TEAL, x: 560, y: 280 },
   { key: 'a', title: 'Adapt', emoji: '🦎', fill: NOTE_EMERALD, x: 920, y: 280 },
-  { key: 'm', title: 'Modify', emoji: '🔍', fill: WARM_SUN, x: 40, y: 640 },
-  { key: 'p', title: 'Put to other use', emoji: '🎁', fill: NOTE_ROSE, x: 1080, y: 640 },
-  { key: 'e', title: 'Eliminate', emoji: '✂️', fill: WARM_FIRE, x: 200, y: 1000 },
+  { key: 'm', title: 'Modify', emoji: '🔍', fill: NOTE_PURPLE, x: 40, y: 640 },
+  { key: 'p', title: 'Put to other use', emoji: '🎁', fill: NOTE_ROYAL, x: 1080, y: 640 },
+  { key: 'e', title: 'Eliminate', emoji: '✂️', fill: NOTE_ROYAL, x: 200, y: 1000 },
   { key: 'r', title: 'Reverse', emoji: '🔃', fill: NOTE_TEAL, x: 920, y: 1000 },
 ];
 
@@ -390,7 +390,7 @@ const IMPACT_QUADS: { key: string; label: string; fam: Fam; cap: string; noteTit
   { key: 'qw', label: 'Quick wins', fam: 'emerald', cap: 'High impact, low effort. Do these first.', noteTitle: 'Quick win', body: 'One idea that pays off fast and is cheap. Why is it easy?', emoji: '⚡', fill: NOTE_EMERALD, x: 40, y: 340 },
   { key: 'bb', label: 'Big bets', fam: 'violet', cap: 'High impact, high effort. Schedule and resource them deliberately.', noteTitle: 'Big bet', body: 'One idea worth the investment. What will it need in time and people?', emoji: '🎯', fill: NOTE_VIOLET, x: 700, y: 340 },
   { key: 'fi', label: 'Fill-ins', fam: 'ocean', cap: 'Low impact, low effort. Only when there is slack.', noteTitle: 'Fill-in', body: 'One small, easy idea. Do it only when there is slack.', emoji: '🧩', fill: NOTE_TEAL, x: 40, y: 900 },
-  { key: 'ts', label: 'Time sinks', fam: 'rose', cap: 'Low impact, high effort. Say no, kindly.', noteTitle: 'Time sink', body: 'One idea that costs a lot and moves little. Why say no?', emoji: '🕳️', fill: NOTE_ROSE, x: 700, y: 900 },
+  { key: 'ts', label: 'Time sinks', fam: 'rose', cap: 'Low impact, high effort. Say no, kindly.', noteTitle: 'Time sink', body: 'One idea that costs a lot and moves little. Why say no?', emoji: '🕳️', fill: NOTE_ROYAL, x: 700, y: 900 },
 ];
 
 const impactEffort: TemplateDefinition = {
@@ -426,7 +426,7 @@ const impactEffort: TemplateDefinition = {
     ]),
     ...zone('fwm-in', 1360, 340, 520, 1080, 'Idea inbox', 'sunset',
       'Everything on the table, one per note. Score, then drag into a quadrant.'),
-    note('fwm-in-n', 1396, 480, 'Idea', '💡', WARM_SUN, 'Impact: high / low. Effort: high / low.', 'fwm-in'),
+    note('fwm-in-n', 1396, 480, 'Idea', '💡', NOTE_PURPLE, 'Impact: high / low. Effort: high / low.', 'fwm-in'),
   ] as CanvasElement[],
   edges: [],
 };
@@ -472,12 +472,12 @@ const premortem: TemplateDefinition = {
 
     ...zone('fwp-f', 40, 280, 520, 560, 'The launch failed', 'rose',
       'Describe the failure as if it has already happened. What did people see and say?'),
-    note('fwp-f-n', 76, 420, 'It flopped because…', '🪦', NOTE_ROSE, 'Write it in the past tense.', 'fwp-f'),
+    note('fwp-f-n', 76, 420, 'It flopped because…', '🪦', NOTE_ROYAL, 'Write it in the past tense.', 'fwp-f'),
 
     ...zone('fwp-c', 640, 280, 760, 560, 'Causes', 'sunset',
       'One cause per note, mechanism not blame. Keep going until the room is empty, then mark the five likeliest and most severe.'),
-    note('fwp-c-n1', 676, 420, 'Cause', '⚠️', WARM_FIRE, 'Who did or did not do what, and why?', 'fwp-c'),
-    note('fwp-c-n2', 976, 420, 'Cause', '⚠️', WARM_SUN, 'What did the plan assume that turned out false?', 'fwp-c'),
+    note('fwp-c-n1', 676, 420, 'Cause', '⚠️', NOTE_ROYAL, 'Who did or did not do what, and why?', 'fwp-c'),
+    note('fwp-c-n2', 976, 420, 'Cause', '⚠️', NOTE_PURPLE, 'What did the plan assume that turned out false?', 'fwp-c'),
 
     ...zone('fwp-s', 1480, 280, 760, 560, 'Safeguards', 'emerald',
       'For each top cause, the concrete thing that prevents or catches it.'),
@@ -509,7 +509,7 @@ const WORKBACK_ZONES: { key: string; label: string; fam: Fam; cap: string; noteT
   { key: 'now', label: 'Today', fam: 'glacier', cap: 'What is already true, decided or booked. Start from reality.', noteTitle: 'Already in place', body: 'Owner:\nDue:\nDepends on:', emoji: '📍', fill: NOTE_TEAL },
   { key: 'm3', label: 'T − 3 months', fam: 'ocean', cap: 'The long-lead items: venue, partners, funding, permits, key people.', noteTitle: 'Long-lead milestone', body: 'Owner:\nDue:\nDepends on:\nBuffer:', emoji: '🏗️', fill: NOTE_TEAL },
   { key: 'm1', label: 'T − 1 month', fam: 'violet', cap: 'Content locked, materials ordered, rehearsals scheduled, comms drafted.', noteTitle: 'Lock milestone', body: 'Owner:\nDue:\nDepends on:\nBuffer:', emoji: '🔒', fill: NOTE_VIOLET },
-  { key: 'live', label: 'Live date', fam: 'sunset', cap: 'The date that does not move. Doors open. Everything else is derived from this.', noteTitle: 'Doors open', body: 'Date:\nOwner:\nWhat must be true before doors open:', emoji: '🎬', fill: WARM_SUN },
+  { key: 'live', label: 'Live date', fam: 'sunset', cap: 'The date that does not move. Doors open. Everything else is derived from this.', noteTitle: 'Doors open', body: 'Date:\nOwner:\nWhat must be true before doors open:', emoji: '🎬', fill: NOTE_PURPLE },
 ];
 
 const workback: TemplateDefinition = {
@@ -601,14 +601,14 @@ const audienceFit: TemplateDefinition = {
     ...zone('fwv-a', 540, 280, 900, 1160, 'Audience', 'ocean',
       'What they are trying to do, what stands in the way, what they hope for. Rank each list, most intense first.'),
     note('fwv-a-j', 576, 420, 'Trying to do', '🎯', NOTE_TEAL, 'What are they hoping to get done, feel or become?', 'fwv-a'),
-    note('fwv-a-p', 576, 760, 'In the way', '🌧️', NOTE_ROSE, 'What frustrates, blocks or scares them?', 'fwv-a'),
+    note('fwv-a-p', 576, 760, 'In the way', '🌧️', NOTE_ROYAL, 'What frustrates, blocks or scares them?', 'fwv-a'),
     note('fwv-a-g', 576, 1100, 'Hoping for', '🌤️', NOTE_EMERALD, 'What would delight them beyond the obvious?', 'fwv-a'),
 
     ...zone('fwv-o', 1520, 280, 900, 1160, 'Experience', 'violet',
       'Name concrete moments, not features. Draw a connector from each moment to what it answers: those are your fit lines.'),
     note('fwv-o-e', 1556, 420, 'Moments we offer', '✨', NOTE_VIOLET, 'The moments and elements you offer.', 'fwv-o'),
-    note('fwv-o-r', 1556, 760, 'What eases it', '🩹', WARM_FIRE, 'Which obstacle does this moment remove or soften?', 'fwv-o'),
-    note('fwv-o-c', 1556, 1100, 'What lifts it', '🎁', WARM_SUN, 'Which hope does this moment deliver?', 'fwv-o'),
+    note('fwv-o-r', 1556, 760, 'What eases it', '🩹', NOTE_ROYAL, 'Which obstacle does this moment remove or soften?', 'fwv-o'),
+    note('fwv-o-c', 1556, 1100, 'What lifts it', '🎁', NOTE_PURPLE, 'Which hope does this moment deliver?', 'fwv-o'),
   ] as CanvasElement[],
   edges: [
     edge('fwv-e1', 'fwv-anchor', 'fwv-a', 'glacier'),
@@ -630,11 +630,11 @@ const ARC_STEPS: FrameworkStep[] = [
 
 const ARC_BEATS: { key: string; title: string; emoji: string; fill: string }[] = [
   { key: 'h', title: 'The hero', emoji: '🧑‍🚀', fill: NOTE_VIOLET },
-  { key: 't', title: 'The tension', emoji: '⛈️', fill: WARM_FIRE },
+  { key: 't', title: 'The tension', emoji: '⛈️', fill: NOTE_ROYAL },
   { key: 'g', title: 'The ally', emoji: '🧙', fill: NOTE_TEAL },
   { key: 'p', title: 'The path', emoji: '🪜', fill: NOTE_EMERALD },
-  { key: 'i', title: 'The invitation', emoji: '✉️', fill: WARM_SUN },
-  { key: 's', title: 'The stakes', emoji: '⚖️', fill: NOTE_ROSE },
+  { key: 'i', title: 'The invitation', emoji: '✉️', fill: NOTE_PURPLE },
+  { key: 's', title: 'The stakes', emoji: '⚖️', fill: NOTE_ROYAL },
   { key: 'x', title: 'The transformation', emoji: '🦋', fill: NOTE_VIOLET },
 ];
 
@@ -668,7 +668,7 @@ const narrativeArc: TemplateDefinition = {
     ...ARC_BEATS.map((b, i) => note(`fwn-${b.key}`, 40 + i * 340, 280, b.title, b.emoji, b.fill, 'One or two sentences, in their words.')),
     ...zone('fwn-1', 40, 680, 2300, 480, 'The one-liner', 'sunset',
       'Hero, tension, transformation in one breath. This goes at the top of every page.'),
-    note('fwn-1-n', 76, 820, 'One-liner', '🗣️', WARM_SUN, '"For people who… who feel… this is… so they…"', 'fwn-1'),
+    note('fwn-1-n', 76, 820, 'One-liner', '🗣️', NOTE_PURPLE, '"For people who… who feel… this is… so they…"', 'fwn-1'),
     ...zone('fwn-2', 40, 1200, 2300, 480, 'Where it lives', 'emerald',
       'Pages, decks, invitations, posts. Which beats each one carries.'),
     note('fwn-2-n', 76, 1340, 'Placement', '📍', NOTE_EMERALD, 'Landing page: beats 1–7. Invitation: 1, 5, 7.', 'fwn-2'),
@@ -692,8 +692,8 @@ const AARRR_LANES: { key: string; label: string; fam: Fam; cap: string; noteTitl
   { key: 'acq', label: 'Acquisition', fam: 'violet', cap: 'Metric: people who hear of it. Tactics: channels, partners, press, search.', noteTitle: 'Tactic', emoji: '📣', fill: NOTE_VIOLET },
   { key: 'act', label: 'Activation', fam: 'ocean', cap: 'Metric: share who reach the first good moment. What is that moment?', noteTitle: 'First good moment', emoji: '✨', fill: NOTE_TEAL },
   { key: 'ret', label: 'Retention', fam: 'emerald', cap: 'Metric: share who return or stay in touch. What brings them back?', noteTitle: 'Return reason', emoji: '🔁', fill: NOTE_EMERALD },
-  { key: 'ref', label: 'Referral', fam: 'sunset', cap: 'Metric: invites per participant. How do you make bringing a friend easy?', noteTitle: 'Share moment', emoji: '🤝', fill: WARM_SUN },
-  { key: 'rev', label: 'Revenue', fam: 'rose', cap: 'Metric: revenue per participant. Tickets, memberships, partners, commissions.', noteTitle: 'Revenue path', emoji: '💰', fill: NOTE_ROSE },
+  { key: 'ref', label: 'Referral', fam: 'sunset', cap: 'Metric: invites per participant. How do you make bringing a friend easy?', noteTitle: 'Share moment', emoji: '🤝', fill: NOTE_PURPLE },
+  { key: 'rev', label: 'Revenue', fam: 'rose', cap: 'Metric: revenue per participant. Tickets, memberships, partners, commissions.', noteTitle: 'Revenue path', emoji: '💰', fill: NOTE_ROYAL },
 ];
 
 const aarrr: TemplateDefinition = {
@@ -752,7 +752,7 @@ const ECO_STEPS: FrameworkStep[] = [
 
 // Influence is high on the top row, reach grows left to right.
 const ECO_QUADS: { key: string; label: string; fam: Fam; cap: string; noteTitle: string; emoji: string; fill: string; x: number; y: number }[] = [
-  { key: 'ga', label: 'Gatekeepers', fam: 'rose', cap: 'High influence, low reach. Permits, venues, funders. Keep them informed and unsurprised.', noteTitle: 'Gatekeeper', emoji: '🗝️', fill: NOTE_ROSE, x: 40, y: 340 },
+  { key: 'ga', label: 'Gatekeepers', fam: 'rose', cap: 'High influence, low reach. Permits, venues, funders. Keep them informed and unsurprised.', noteTitle: 'Gatekeeper', emoji: '🗝️', fill: NOTE_ROYAL, x: 40, y: 340 },
   { key: 'ch', label: 'Champions', fam: 'violet', cap: 'High influence, high reach. Court them personally; they can make the season.', noteTitle: 'Champion', emoji: '👑', fill: NOTE_VIOLET, x: 700, y: 340 },
   { key: 'al', label: 'Allies', fam: 'emerald', cap: 'Low influence, low reach. Goodwill to maintain with light touch.', noteTitle: 'Ally', emoji: '🌿', fill: NOTE_EMERALD, x: 40, y: 900 },
   { key: 'am', label: 'Amplifiers', fam: 'ocean', cap: 'Low influence, high reach. Give them something easy to share.', noteTitle: 'Amplifier', emoji: '📡', fill: NOTE_TEAL, x: 700, y: 900 },
@@ -790,7 +790,7 @@ const ecosystemMap: TemplateDefinition = {
     ]),
     ...zone('fwe-c', 1360, 340, 520, 1080, 'Candidates', 'sunset',
       'Everyone who could help this reach its audience. Rate, then drag into a quadrant.'),
-    note('fwe-c-n', 1396, 480, 'Candidate', '🧩', WARM_SUN, 'Influence: high / low.\nReach: high / low.', 'fwe-c'),
+    note('fwe-c-n', 1396, 480, 'Candidate', '🧩', NOTE_PURPLE, 'Influence: high / low.\nReach: high / low.', 'fwe-c'),
   ] as CanvasElement[],
   edges: [],
 };

@@ -58,8 +58,25 @@ import { ERDGenerator } from "./erd-generator";
 import { generateDiagnostics, calculateFaceIntensities } from "@/utils/diagnostic-engine";
 import { ShimmerGrid } from "@/components/ui/shimmer-grid";
 import type { EnrichedDiagnostic } from "@/types/diagnostics";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { TagSuggestionPanel } from "./tag-suggestion-panel";
+import { HypercubeScene, toFaceVisual, type FaceVisual } from "./hypercube-scene";
+import {
+  CUBE_FACES,
+  EDGE_ADJACENT_FACES,
+  GLYPHS,
+  OUTER_SIZE,
+  REST_ROTATION,
+  blendHue,
+  clampRotationX,
+  createRotationStore,
+  getFrontFaceFromRotation,
+  getRotationForEdge,
+  getRotationForFace,
+  normalizeAngle,
+  projectCorners,
+  type CubeFace,
+} from "./hypercube-geometry";
 import {
   requestTagSuggestions,
   applyTagSuggestions,
@@ -84,122 +101,6 @@ import type { EdgeInsight, EdgeInsightMode } from "@/lib/ai/edge-insight";
 // - When Core selected: highlight only inner cube, no face highlights
 // - Rotation, highlighting, and minimap state always consistent
 type InteractionMode = "default" | "explore";
-
-// Visual constants
-const EDGE_COLOR = "#c8c8dc";
-const STRUT_COLOR = "#ffa03c";
-const SELECTED_COLOR = "#22d3ee";
-
-// Face Identity System - Domain Tints
-// Each face has a unique persistent tint that communicates domain identity
-// Hue is domain-specific and never reused
-interface FaceIdentity {
-  id: CXDSectionId;
-  label: string;
-  shortLabel: string;
-  index: number;
-  rotationToFront: { x: number; y: number };
-  shortcut: string;
-  // Identity properties
-  tint: {
-    hue: number; // Primary domain color (0-360)
-    satBase: number; // Base saturation
-    lightBase: number; // Base lightness
-  };
-  glyph: string; // SVG path data for symbolic icon
-  semanticRole: string; // What this domain does
-}
-
-// Glyph definitions - simple symbolic shapes
-const GLYPHS = {
-  // Reality Planes - Layered squares (stacked realities)
-  reality: "M15,8 L25,8 L25,18 L15,18 Z M18,11 L28,11 L28,21 L18,21 Z",
-  // Sensory Domains - Wave pattern (sensory input)
-  sensory: "M10,20 Q15,15 20,20 T30,20 M10,24 Q15,19 20,24 T30,24",
-  // Presence - Eye shape (awareness/being)
-  presence:
-    "M20,15 Q12,20 20,25 Q28,20 20,15 M20,20 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0",
-  // State Mapping - Filled circle (momentary state)
-  state: "M20,20 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0",
-  // Trait Mapping - Diamond lattice (enduring structure)
-  trait: "M20,12 L28,20 L20,28 L12,20 Z M16,20 L20,16 L24,20 L20,24 Z",
-  // Meaning Architecture - Spiral (narrative/meaning)
-  meaning: "M20,20 Q20,15 23,15 Q26,15 26,18 Q26,22 22,22 Q17,22 17,18",
-  // Core - Concentric circles (center/essence)
-  core: "M20,20 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 M20,20 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0",
-};
-
-// Face configuration with identity system
-export interface CubeFace extends FaceIdentity { }
-
-export const CUBE_FACES: CubeFace[] = [
-  {
-    id: "realityPlanes" as CXDSectionId,
-    label: "Reality Planes",
-    shortLabel: "Reality",
-    index: 0,
-    rotationToFront: { x: 0, y: 180 },
-    shortcut: "1",
-    tint: { hue: 280, satBase: 35, lightBase: 28 }, // Purple - technical/digital
-    glyph: GLYPHS.reality,
-    semanticRole: "Technical substrate",
-  },
-  {
-    id: "sensoryDomains" as CXDSectionId,
-    label: "Sensory Domains",
-    shortLabel: "Sensory",
-    index: 1,
-    rotationToFront: { x: 0, y: 90 },
-    shortcut: "2",
-    tint: { hue: 45, satBase: 40, lightBase: 30 }, // Amber - warm/physical
-    glyph: GLYPHS.sensory,
-    semanticRole: "Embodied input",
-  },
-  {
-    id: "presence" as CXDSectionId,
-    label: "Presence Types",
-    shortLabel: "Presence",
-    index: 2,
-    rotationToFront: { x: 0, y: 0 },
-    shortcut: "3",
-    tint: { hue: 195, satBase: 45, lightBase: 32 }, // Cyan - awareness
-    glyph: GLYPHS.presence,
-    semanticRole: "Quality of being",
-  },
-  {
-    id: "stateMapping" as CXDSectionId,
-    label: "State Mapping",
-    shortLabel: "States",
-    index: 3,
-    rotationToFront: { x: 0, y: -90 },
-    shortcut: "4",
-    tint: { hue: 160, satBase: 40, lightBase: 28 }, // Teal - transient
-    glyph: GLYPHS.state,
-    semanticRole: "Momentary condition",
-  },
-  {
-    id: "traitMapping" as CXDSectionId,
-    label: "Trait Mapping",
-    shortLabel: "Traits",
-    index: 4,
-    rotationToFront: { x: 90, y: 0 },
-    shortcut: "5",
-    tint: { hue: 260, satBase: 38, lightBase: 30 }, // Violet - enduring
-    glyph: GLYPHS.trait,
-    semanticRole: "Lasting structure",
-  },
-  {
-    id: "contextAndMeaning" as CXDSectionId,
-    label: "Meaning Architecture",
-    shortLabel: "Meaning",
-    index: 5,
-    rotationToFront: { x: -90, y: 0 },
-    shortcut: "6",
-    tint: { hue: 320, satBase: 42, lightBase: 32 }, // Magenta - narrative
-    glyph: GLYPHS.meaning,
-    semanticRole: "Story & context",
-  },
-];
 
 const SECTION_TO_TAG: Record<string, HypercubeFaceTag> = {
   realityPlanes: "Reality Planes",
@@ -248,16 +149,6 @@ function getEdgeRelationshipDescription(faceA: CubeFace, faceB: CubeFace): strin
     EDGE_RELATIONSHIP_DESCRIPTIONS[key] ||
     `how ${faceA.semanticRole.toLowerCase()} meets ${faceB.semanticRole.toLowerCase()}`;
   return `${faceA.label} ↔ ${faceB.label}: ${desc}`;
-}
-
-// Split a two-word face label so it wraps onto two lines when drawn on a face
-// ("State Mapping" -> ["State", "Mapping"]). Longer labels split near the middle.
-function splitLabelTwoLines(label: string): [string, string] {
-  const words = label.trim().split(/\s+/);
-  if (words.length <= 1) return [label, ""];
-  if (words.length === 2) return [words[0], words[1]];
-  const mid = Math.ceil(words.length / 2);
-  return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
 }
 
 const ELEMENT_TYPE_ICONS: Record<
@@ -512,16 +403,6 @@ function groupElementsByType(elements: CanvasElement[]) {
   return groups;
 }
 
-function normalizeAngle(angle: number): number {
-  while (angle > 180) angle -= 360;
-  while (angle < -180) angle += 360;
-  return angle;
-}
-
-function clampRotationX(x: number): number {
-  return Math.max(-85, Math.min(85, x));
-}
-
 // Determine which face is currently facing front based on cube rotation
 // Returns face index 0-5 based on which face normal points most toward camera (positive Z)
 // Icon per face for the compact selector rail (mirrors the Experience
@@ -534,61 +415,6 @@ const FACE_ICONS: Record<string, React.ComponentType<{ className?: string; style
   traitMapping: Heart,
   contextAndMeaning: Globe,
 };
-
-// Outward unit normals per CUBE_FACES index, in the cube's local space.
-// 0 Reality (Z+), 1 Sensory (X+), 2 Presence (Z-), 3 States (X-), 4 Traits (Y-), 5 Meaning (Y+)
-const FACE_NORMALS: [number, number, number][] = [
-  [0, 0, 1],
-  [1, 0, 0],
-  [0, 0, -1],
-  [-1, 0, 0],
-  [0, -1, 0],
-  [0, 1, 0],
-];
-
-// Which face is nearest the camera at this rotation?
-// Derived from project3D: z2 = -x·sin(ry) + (y·sin(rx) + z·cos(rx))·cos(ry),
-// and NEGATIVE z2 is toward the viewer (scale = p/(p+z2)). The front face is
-// therefore the one whose rotated normal has the most negative z2 — computed
-// from the same math as the projection, so it can never drift out of sync.
-function getFrontFaceFromRotation(rotX: number, rotY: number): number {
-  const rx = (rotX * Math.PI) / 180;
-  const ry = (rotY * Math.PI) / 180;
-  let best = 0;
-  let bestZ = Infinity;
-  for (let i = 0; i < FACE_NORMALS.length; i++) {
-    const [x, y, z] = FACE_NORMALS[i];
-    const z2 = -x * Math.sin(ry) + (y * Math.sin(rx) + z * Math.cos(rx)) * Math.cos(ry);
-    if (z2 < bestZ) {
-      bestZ = z2;
-      best = i;
-    }
-  }
-  return best;
-}
-
-// Rotation that brings a face NEAREST the camera (its normal to z2 = -1).
-// NOTE: the previous table was inverted relative to the projection (it sent
-// the chosen face to the BACK) — invisible with the old symmetric wireframe,
-// obvious once faces got depth-correct shading.
-function getRotationForFace(faceIndex: number): { x: number; y: number } {
-  switch (faceIndex) {
-    case 0:
-      return { x: 0, y: 180 }; // Reality (Z+) — turn around to face viewer
-    case 1:
-      return { x: 0, y: 90 }; // Sensory (X+)
-    case 2:
-      return { x: 0, y: 0 }; // Presence (Z-) — already toward viewer at rest
-    case 3:
-      return { x: 0, y: -90 }; // States (X-)
-    case 4:
-      return { x: 90, y: 0 }; // Traits (Y-)
-    case 5:
-      return { x: -90, y: 0 }; // Meaning (Y+)
-    default:
-      return { x: 0, y: 0 };
-  }
-}
 
 // Short "what is this face, and how does it shape the whole" copy, shown beside
 // the cube while a face button is hovered.
@@ -619,7 +445,7 @@ const FACE_BLURBS: Record<string, { essence: string; impact: string }> = {
   },
 };
 
-// Cube glides to its top-right dock this slowly; the chat waits for it.
+// How long the cube takes to glide to its top-right dock. Nothing waits on it.
 const DOCK_DURATION_MS = 1300;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2.5;
@@ -641,90 +467,6 @@ interface Hypercube3DProps {
   onPreviewElement?: (element: CanvasElement) => void;
 }
 
-// Outer-corner indices for each cube face, indexed by CUBE_FACES order.
-// Single source of truth for both depth-sorting and polygon construction.
-// Corners: 0-3 back (z-), 4-7 front (z+); see outerCorners definition.
-const FACE_CORNER_INDICES: number[][] = [
-  [4, 5, 6, 7], // 0 Reality Planes — Front  (Z+)
-  [1, 5, 6, 2], // 1 Sensory Domains — Right (X+)
-  [0, 1, 2, 3], // 2 Presence — Back        (Z-)
-  [0, 3, 7, 4], // 3 States — Left          (X-)
-  [0, 1, 5, 4], // 4 Traits — Top           (Y-)
-  [3, 2, 6, 7], // 5 Meaning — Bottom       (Y+)
-];
-
-// ─── Geometric Resonance ────────────────────────────────────────────────
-// The 12 cube edges as outer-corner index pairs. This is the single source of
-// truth the render loop maps over, so edge idx aligns with EDGE_ADJACENT_FACES.
-const CUBE_EDGE_CORNERS: [number, number][] = [
-  [0, 1], [1, 2], [2, 3], [3, 0], // back face (Z-)
-  [4, 5], [5, 6], [6, 7], [7, 4], // front face (Z+)
-  [0, 4], [1, 5], [2, 6], [3, 7], // connecting edges
-];
-
-// Each edge IS the relationship between its two adjacent faces. Derived from
-// FACE_CORNER_INDICES (the two faces whose quad contains BOTH endpoints) so it
-// can never drift from the geometry. Values are CUBE_FACES indices.
-const EDGE_ADJACENT_FACES: [number, number][] = CUBE_EDGE_CORNERS.map(([a, b]) => {
-  const faces = FACE_CORNER_INDICES.reduce<number[]>((acc, corners, faceIndex) => {
-    if (corners.includes(a) && corners.includes(b)) acc.push(faceIndex);
-    return acc;
-  }, []);
-  return [faces[0], faces[1]] as [number, number];
-});
-
-// Rotation that centers an EDGE toward the camera: the bisector of its two
-// faces' normals is sent to z2 = -1 (the same "toward viewer" convention as
-// getFrontFaceFromRotation), so both adjacent faces angle toward the camera
-// like an opened book. Solved from project3D's rotation order (X then Y):
-//   y1 = y·cos(rx) - z·sin(rx)
-//   z2 = -x·sin(ry) + (y·sin(rx) + z·cos(rx))·cos(ry)
-// Every edge bisector has exactly two non-zero components, giving three cases.
-// Where two solutions exist we pick the one that keeps the cube upright
-// (|pitch| <= 90) and, when the geometry allows, the edge vertical on screen.
-function getRotationForEdge(edgeIndex: number): { x: number; y: number } {
-  const [fa, fb] = EDGE_ADJACENT_FACES[edgeIndex];
-  const na = FACE_NORMALS[fa];
-  const nb = FACE_NORMALS[fb];
-  let bx = na[0] + nb[0];
-  let by = na[1] + nb[1];
-  let bz = na[2] + nb[2];
-  const len = Math.hypot(bx, by, bz) || 1;
-  bx /= len;
-  by /= len;
-  bz /= len;
-  const EPS = 1e-6;
-  const deg = (r: number) => (r * 180) / Math.PI;
-
-  if (Math.abs(by) < EPS) {
-    // Edge runs along Y (already vertical): pure yaw centers it front.
-    return { x: 0, y: 90 + deg(Math.atan2(bz, bx)) };
-  }
-  if (Math.abs(bz) < EPS) {
-    // Edge runs along Z: pitching to ±90 stands it vertical, then yaw centers it.
-    const rx = by < 0 ? 90 : -90;
-    const z1 = by * Math.sin((rx * Math.PI) / 180); // rotated bisector z before yaw
-    return { x: rx, y: 90 + deg(Math.atan2(z1, bx)) };
-  }
-  // Edge runs along X (stays horizontal): pure pitch brings it front. If that
-  // pitch exceeds 90 the cube would read upside down, so take the equivalent
-  // solution pitched back inside ±90 with a 180 yaw.
-  const rx = deg(Math.atan2(-by, -bz));
-  if (Math.abs(rx) <= 90 + EPS) return { x: rx, y: 0 };
-  return { x: normalizeAngle(rx - 180), y: 180 };
-}
-
-// Circular mean of two hues (degrees) — a blended tint that doesn't wrap ugly
-// across the 360→0 seam (e.g. amber 45 + magenta 320 blends through red, not cyan).
-function blendHue(a: number, b: number): number {
-  const ra = (a * Math.PI) / 180;
-  const rb = (b * Math.PI) / 180;
-  const x = Math.cos(ra) + Math.cos(rb);
-  const y = Math.sin(ra) + Math.sin(rb);
-  const deg = (Math.atan2(y, x) * 180) / Math.PI;
-  return (deg + 360) % 360;
-}
-
 export function Hypercube3D({
   project,
   onSelectSection,
@@ -740,13 +482,14 @@ export function Hypercube3D({
     (window as any).__currentProject = project;
   }, [project]);
 
-  const [cubeRotation, setCubeRotation] = useState({ x: -25, y: -35 });
-  const [targetRotation, setTargetRotation] = useState({ x: -25, y: -35 });
+  const [rotation] = useState(() => createRotationStore(REST_ROTATION));
+  const [targetRotation, setTargetRotation] = useState(REST_ROTATION);
+  // People who ask their system for less motion get no idle spin and no glides.
+  const reduceMotion = useReducedMotion() ?? false;
+  const dockMs = reduceMotion ? 0 : DOCK_DURATION_MS;
   const [isAnimating, setIsAnimating] = useState(false);
   // Hovering a face button (default view) turns the cube to show that face.
   const [previewFace, setPreviewFace] = useState<number | null>(null);
-  const cubeRotationRef = useRef({ x: -25, y: -35 });
-  cubeRotationRef.current = cubeRotation;
   const [focusedFaceIndex, setFocusedFaceIndex] = useState<number | null>(null);
   const [isCoreSelected, setIsCoreSelected] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -765,7 +508,6 @@ export function Hypercube3D({
   const [interactionMode, setInteractionMode] =
     useState<InteractionMode>("default");
   const [hoveredArrowFace, setHoveredArrowFace] = useState<number | null>(null);
-  const [hoveredFace, setHoveredFace] = useState<number | null>(null);
   // Geometric Resonance: which cube edge (0-11) has its relationship panel open.
   const [selectedEdgeIndex, setSelectedEdgeIndex] = useState<number | null>(null);
 
@@ -851,9 +593,6 @@ export function Hypercube3D({
     []
   );
 
-  // Layer 2: Store previous diagnostics for cooldown/deduplication
-  const previousDiagnosticsRef = useRef<EnrichedDiagnostic[]>([]);
-
   // Auto-rotation for overview mode
   const autoRotationRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number>(0);
@@ -867,6 +606,7 @@ export function Hypercube3D({
   useEffect(() => {
     // Only auto-rotate when in default mode AND no face is selected
     const shouldAutoRotate =
+      !reduceMotion &&
       interactionMode === "default" &&
       focusedFaceIndex === null &&
       !isCoreSelected &&
@@ -889,10 +629,8 @@ export function Hypercube3D({
       const deltaTime = (currentTime - lastTimeRef.current) / 1000;
       lastTimeRef.current = currentTime;
 
-      setCubeRotation((prev) => ({
-        x: prev.x,
-        y: prev.y + AUTO_ROTATION_SPEED * deltaTime,
-      }));
+      const current = rotation.get();
+      rotation.set({ x: current.x, y: current.y + AUTO_ROTATION_SPEED * deltaTime });
 
       if (typeof window !== "undefined") {
         autoRotationRef.current = window.requestAnimationFrame(animate);
@@ -909,23 +647,24 @@ export function Hypercube3D({
       }
       lastTimeRef.current = 0;
     };
-  }, [interactionMode, isAnimating, focusedFaceIndex, isCoreSelected, isGeneralChatActive, previewFace]);
+  }, [interactionMode, isAnimating, focusedFaceIndex, isCoreSelected, isGeneralChatActive, previewFace, reduceMotion, rotation]);
 
-  // Layer 2: Generate real-time diagnostics with cooldown/deduplication
-  const diagnostics = useMemo(() => {
-    const newDiagnostics = generateDiagnostics(
-      project,
-      project?.canvasLayout?.elements || [],
-      previousDiagnosticsRef.current
-    );
-    // Store for next render (cooldown check)
-    previousDiagnosticsRef.current = newDiagnostics;
-    return newDiagnostics;
+  // Insights are recomputed whenever the project changes.
+  const diagnostics = useMemo(
+    () => generateDiagnostics(project, project?.canvasLayout?.elements || []),
+    [project],
+  );
+
+  // One scoring pass feeds the cube, the rail, the hover card and the overview.
+  const faceVisuals = useMemo(() => {
+    const scores = calculateFaceIntensities(project, project?.canvasLayout?.elements || []);
+    return Object.fromEntries(
+      Object.entries(scores).map(([faceId, score]) => [faceId, toFaceVisual(score, faceId)]),
+    ) as Record<string, FaceVisual>;
   }, [project]);
 
-  // Calculate face completions for overview card
   const faceCompletions = useMemo(() => {
-    const intensities = calculateFaceIntensities(project, project?.canvasLayout?.elements || []);
+    const intensities = faceVisuals;
     return {
       realityPlanes: intensities.realityPlanes?.completion || 0,
       sensoryDomains: intensities.sensoryDomains?.completion || 0,
@@ -934,7 +673,7 @@ export function Hypercube3D({
       traitMapping: intensities.traitMapping?.completion || 0,
       contextAndMeaning: intensities.contextAndMeaning?.completion || 0
     };
-  }, [project]);
+  }, [faceVisuals]);
 
   const handleFaceReference = useCallback((faceId: string) => {
     const faceIndex = CUBE_FACES.findIndex((f) => f.id === faceId);
@@ -943,75 +682,16 @@ export function Hypercube3D({
     }
   }, []);
 
-  // Cube dimensions
-  const outerSize = 200;
-  const innerSize = 80;
-
-  // Project 3D point to 2D
-  const project3D = useCallback(
-    (x: number, y: number, z: number) => {
-      const rx = (cubeRotation.x * Math.PI) / 180;
-      const ry = (cubeRotation.y * Math.PI) / 180;
-
-      // Rotate around X axis
-      let y1 = y * Math.cos(rx) - z * Math.sin(rx);
-      let z1 = y * Math.sin(rx) + z * Math.cos(rx);
-
-      // Rotate around Y axis
-      const x2 = x * Math.cos(ry) + z1 * Math.sin(ry);
-      const z2 = -x * Math.sin(ry) + z1 * Math.cos(ry);
-
-      // Perspective projection
-      const perspective = 600;
-      const scale = perspective / (perspective + z2);
-
-      return {
-        x: 400 + x2 * scale,
-        y: 400 + y1 * scale,
-        z: z2, // Keep z for depth sorting
-      };
-    },
-    [cubeRotation],
-  );
-
-  // Define cube corners
-  const outerCorners = useMemo(() => {
-    const half = outerSize / 2;
-    return [
-      [-half, -half, -half],
-      [half, -half, -half],
-      [half, half, -half],
-      [-half, half, -half],
-      [-half, -half, half],
-      [half, -half, half],
-      [half, half, half],
-      [-half, half, half],
-    ].map(([x, y, z]) => project3D(x, y, z));
-  }, [outerSize, project3D]);
-
-  const innerCorners = useMemo(() => {
-    const half = innerSize / 2;
-    return [
-      [-half, -half, -half],
-      [half, -half, -half],
-      [half, half, -half],
-      [-half, half, -half],
-      [-half, -half, half],
-      [half, -half, half],
-      [half, half, half],
-      [-half, half, half],
-    ].map(([x, y, z]) => project3D(x, y, z));
-  }, [innerSize, project3D]);
-
-  // Define edges (pairs of corner indices). Shared with the resonance model so
-  // the render idx lines up with EDGE_ADJACENT_FACES / edgeResonance.
-  const cubeEdges: [number, number][] = CUBE_EDGE_CORNERS;
-
   // Animation
   useEffect(() => {
     if (!isAnimating) return;
+    if (reduceMotion) {
+      rotation.set(targetRotation);
+      setIsAnimating(false);
+      return;
+    }
 
-    startRotationRef.current = cubeRotation;
+    startRotationRef.current = rotation.get();
     const startTime =
       typeof performance !== "undefined" ? performance.now() : 0;
     const duration = 1100;
@@ -1032,7 +712,7 @@ export function Hypercube3D({
         startRotationRef.current.y +
         (targetRotation.y - startRotationRef.current.y) * eased;
 
-      setCubeRotation({ x: newX, y: newY });
+      rotation.set({ x: newX, y: newY });
 
       if (progress < 1) {
         if (typeof window !== "undefined") {
@@ -1040,7 +720,7 @@ export function Hypercube3D({
         }
       } else {
         // Ensure final rotation exactly matches target to avoid floating-point drift
-        setCubeRotation({ x: targetRotation.x, y: targetRotation.y });
+        rotation.set({ x: targetRotation.x, y: targetRotation.y });
         setIsAnimating(false);
         animationRef.current = null;
       }
@@ -1055,7 +735,7 @@ export function Hypercube3D({
         window.cancelAnimationFrame(animationRef.current);
       }
     };
-  }, [isAnimating, targetRotation]);
+  }, [isAnimating, targetRotation, reduceMotion, rotation]);
 
   // Shortest way round from `cur` to an equivalent angle of `target` (the
   // auto-rotation accumulates far past 360, so a plain tween would spin back).
@@ -1068,8 +748,8 @@ export function Hypercube3D({
   const previewFaceHover = useCallback((index: number | null) => {
     if (!isDefaultViewRef.current) return;
     setPreviewFace(index);
-    const cur = cubeRotationRef.current;
-    const base = index === null ? { x: -25, y: -35 } : getRotationForFace(index);
+    const cur = rotation.get();
+    const base = index === null ? REST_ROTATION : getRotationForFace(index);
     setTargetRotation({ x: base.x, y: nearestAngle(cur.y, base.y) });
     setIsAnimating(true);
   }, []);
@@ -1087,7 +767,7 @@ export function Hypercube3D({
     // Rotate cube to bring selected face to FRONT
     const targetRot = getRotationForFace(index);
 
-    setTargetRotation({ x: targetRot.x, y: nearestAngle(cubeRotationRef.current.y, targetRot.y) });
+    setTargetRotation({ x: targetRot.x, y: nearestAngle(rotation.get().y, targetRot.y) });
     setIsAnimating(true);
   }, []);
 
@@ -1099,7 +779,7 @@ export function Hypercube3D({
     setIsCoreSelected(true);
     setIsGeneralChatActive(false);
     setIsAnimating(true);
-    setTargetRotation({ x: -25, y: -35 });
+    setTargetRotation(REST_ROTATION);
   }, []);
 
   const returnToDefault = useCallback(() => {
@@ -1109,7 +789,7 @@ export function Hypercube3D({
     setIsCoreSelected(false);
     setIsGeneralChatActive(false);
     setIsAnimating(true);
-    setTargetRotation({ x: -25, y: -35 });
+    setTargetRotation(REST_ROTATION);
   }, []);
 
   // Get the current chat key (face id, 'core', or 'general')
@@ -1157,13 +837,6 @@ export function Hypercube3D({
       userQuestion: question
     });
   }, [selectFace, openGeneralChat]);
-
-  // Handle refresh diagnostics
-  const handleRefreshDiagnostics = useCallback(() => {
-    // Force re-calculation by updating the dependency
-    // In a real implementation, this might clear cooldowns or force fresh analysis
-    previousDiagnosticsRef.current = [];
-  }, []);
 
   // Generate contextual questions using AI
   const handleGenerateQuestions = useCallback(async (): Promise<string[]> => {
@@ -1389,7 +1062,7 @@ export function Hypercube3D({
     // Exit explore mode, return to default orientation
     setInteractionMode("default");
     setIsAnimating(true);
-    setTargetRotation({ x: -25, y: -35 });
+    setTargetRotation(REST_ROTATION);
     setExploreZoom(1.0); // Restore zoom when exiting explore mode
     setSelectedEdgeIndex(null); // close any open edge-resonance panel
     setShowEdgeHint(false);
@@ -1499,15 +1172,15 @@ export function Hypercube3D({
         }
 
         const sensitivity = 0.4;
-        const newX = clampRotationX(cubeRotation.x - deltaY * sensitivity);
-        const newY = cubeRotation.y + deltaX * sensitivity;
+        const newX = clampRotationX(rotation.get().x - deltaY * sensitivity);
+        const newY = rotation.get().y + deltaX * sensitivity;
 
-        setCubeRotation({ x: newX, y: newY });
+        rotation.set({ x: newX, y: newY });
         setTargetRotation({ x: newX, y: newY });
         setDragStart({ x: e.clientX, y: e.clientY });
       }
     },
-    [interactionMode, mouseDownPos, dragStart, cubeRotation, hasDragged],
+    [interactionMode, mouseDownPos, dragStart, rotation, hasDragged],
   );
 
   const handleMouseUp = useCallback(() => {
@@ -1639,13 +1312,14 @@ export function Hypercube3D({
       }
       setSelectedEdgeIndex(idx);
       const rot = getRotationForEdge(idx);
+      const current = rotation.get();
       setTargetRotation({
-        x: cubeRotation.x + normalizeAngle(rot.x - cubeRotation.x),
-        y: cubeRotation.y + normalizeAngle(rot.y - cubeRotation.y),
+        x: current.x + normalizeAngle(rot.x - current.x),
+        y: current.y + normalizeAngle(rot.y - current.y),
       });
       setIsAnimating(true);
     },
-    [selectedEdgeIndex, cubeRotation],
+    [selectedEdgeIndex, rotation],
   );
 
   // Call /api/ai/edge-insight for the open edge. The user's hypothesis (if
@@ -1679,255 +1353,6 @@ export function Hypercube3D({
     },
     [selectedEdgeIndex, resonance.edges, edgeHypothesis, edgeInsightLoading],
   );
-
-  // Sensemaking Mode - Calculate face intensity and coherence
-  // Returns visual parameters based on domain state without requiring interaction
-  const calculateFaceIntensity = useCallback(
-    (face: CubeFace) => {
-      const sectionId = face.id;
-      const faceTag = SECTION_TO_TAG[sectionId];
-      const taggedElements = faceTag ? getTaggedElementsForFace(faceTag) : [];
-      const elementCount = taggedElements.length;
-
-      // Base values
-      let completion = 0; // 0-1: How developed is this domain
-      let coherence = 0.5; // 0-1: How aligned/conflicted is the domain
-      let glowIntensity = 0.2; // Base glow
-      let glowPattern: "stable" | "pulsing" | "fractured" = "stable";
-
-      // Domain-specific logic
-      switch (sectionId) {
-        case "realityPlanes": {
-          const planes = project.realityPlanesV2 || [];
-          const activePlanes = planes.filter((p: any) => p.enabled);
-          const wellDefined = activePlanes.filter(
-            (p: any) =>
-              p.interfaceModality && p.interfaceModality.trim().length > 0,
-          );
-
-          completion = activePlanes.length / 7; // 7 total planes
-          coherence =
-            activePlanes.length > 0
-              ? wellDefined.length / activePlanes.length
-              : 0.5;
-
-          if (activePlanes.length > 4)
-            glowPattern = "fractured"; // Overloaded
-          else if (completion > 0.3 && coherence > 0.7) glowPattern = "stable";
-          else if (activePlanes.length > 0) glowPattern = "pulsing";
-          break;
-        }
-
-        case "sensoryDomains": {
-          const domains = project.sensoryDomains || {};
-          const values = Object.values(domains);
-          const activeCount = values.filter((v: any) => v > 0).length;
-          const avgValue =
-            values.reduce((sum: number, v: any) => sum + v, 0) / values.length;
-
-          completion = activeCount / 5; // 5 domains
-          coherence =
-            avgValue > 0
-              ? 1 -
-              Math.min(
-                values.reduce(
-                  (sum: number, v: any) => sum + Math.pow(v - avgValue, 2),
-                  0,
-                ) /
-                values.length /
-                1000,
-                1,
-              )
-              : 0.5;
-
-          if (avgValue > 70) glowPattern = "fractured";
-          else if (completion > 0.4 && coherence > 0.6) glowPattern = "stable";
-          else if (activeCount > 0) glowPattern = "pulsing";
-          break;
-        }
-
-        case "presence": {
-          const types = project.presenceTypes || {};
-          const values = Object.values(types).filter(
-            (v: any) => v > 0,
-          ) as number[];
-          completion = values.length / 6;
-
-          if (values.length > 0) {
-            const maxValue = Math.max(...values);
-            const avgValue =
-              values.reduce((sum: number, v: number) => sum + v, 0) /
-              values.length;
-            coherence = avgValue / maxValue; // Higher when balanced
-          }
-
-          if (values.length > 4) glowPattern = "stable";
-          else if (values.length > 0) glowPattern = "pulsing";
-          break;
-        }
-
-        case "stateMapping": {
-          const states = project.stateMapping || {};
-          const stateValues = Object.values(states);
-          const hasStates = stateValues.some(
-            (v: any) => v && v.trim && v.trim().length > 0,
-          );
-
-          completion = hasStates ? 0.7 : 0;
-          coherence = elementCount > 0 ? 1 : 0.5; // Coherent if has tagged elements
-
-          if (hasStates && elementCount === 0)
-            glowPattern = "pulsing"; // Missing artifacts
-          else if (hasStates && elementCount > 0) glowPattern = "stable";
-          break;
-        }
-
-        case "traitMapping": {
-          const traits = project.traitMapping || {};
-          const traitValues = Object.values(traits);
-          const hasTraits = traitValues.some(
-            (v: any) => v && v.trim && v.trim().length > 0,
-          );
-
-          completion = hasTraits ? 0.7 : 0;
-          coherence = elementCount > 0 ? 1 : 0.5;
-
-          if (hasTraits && elementCount === 0) glowPattern = "pulsing";
-          else if (hasTraits && elementCount > 0) glowPattern = "stable";
-          break;
-        }
-
-        case "contextAndMeaning": {
-          const meaning = project.contextAndMeaning || {};
-          const hasWorld = meaning.world && meaning.world.trim().length > 0;
-          const hasStory = meaning.story && meaning.story.trim().length > 0;
-          const hasMagic = meaning.magic && meaning.magic.trim().length > 0;
-          const structuredCount = [hasWorld, hasStory, hasMagic].filter(
-            Boolean,
-          ).length;
-
-          completion = structuredCount / 3;
-          coherence = elementCount > 0 ? 1 : 0.5;
-
-          if (structuredCount > 1 && elementCount > 2) glowPattern = "stable";
-          else if (structuredCount > 0) glowPattern = "pulsing";
-          break;
-        }
-      }
-
-      // Calculate glow intensity based on completion and coherence
-      if (completion === 0) {
-        glowIntensity = 0.1; // Dim - domain underdeveloped
-      } else if (completion > 0 && completion < 0.5) {
-        glowIntensity = 0.2 + completion * 0.3; // Faint - exists but underdeveloped
-      } else if (coherence > 0.7) {
-        glowIntensity = 0.5 + completion * 0.3; // Strong - coherent and populated
-      } else {
-        glowIntensity = 0.3 + completion * 0.2; // Moderate
-      }
-
-      return {
-        completion,
-        coherence,
-        glowIntensity,
-        glowPattern,
-        elementCount,
-        // Visual state description
-        state:
-          completion === 0
-            ? "undeveloped"
-            : completion < 0.5
-              ? "emerging"
-              : coherence > 0.7
-                ? "coherent"
-                : "active",
-      };
-    },
-    [project, getTaggedElementsForFace],
-  );
-
-  // Compute which face is actually facing front based on current rotation
-  const currentFrontFaceIndex = useMemo(() => {
-    const frontIndex = getFrontFaceFromRotation(cubeRotation.x, cubeRotation.y);
-    return frontIndex;
-  }, [cubeRotation.x, cubeRotation.y]);
-
-  // v3: perspective face labels drawn AS IF written on each cube face (not flat
-  // billboards). For each face we derive an affine transform mapping the label's
-  // local rect onto the face's projected quad (from the already-projected
-  // corners), and fade the label out as the face normal turns away from the
-  // camera (same normal-z convention as getFrontFaceFromRotation). Memoized per
-  // frame here rather than inline so the six transforms are computed once.
-  const perspectiveFaceLabels = useMemo(() => {
-    if (interactionMode !== "explore" && previewFace === null) return [];
-    const rx = (cubeRotation.x * Math.PI) / 180;
-    const ry = (cubeRotation.y * Math.PI) / 180;
-    const sinRx = Math.sin(rx), cosRx = Math.cos(rx);
-    const sinRy = Math.sin(ry), cosRy = Math.cos(ry);
-
-    return CUBE_FACES.map((face, faceIndex) => {
-      // Face normal turned into camera space; NEGATIVE z2 points at the viewer.
-      const [nx, ny, nz] = FACE_NORMALS[faceIndex];
-      const z2 = -nx * sinRy + (ny * sinRx + nz * cosRx) * cosRy;
-      const facing = -z2; // 1 = squarely facing the camera, <=0 = turned away
-      // Fade from the edge of visibility; hide (and skip the mirrored text) once
-      // the face has turned past the camera plane.
-      const opacity = facing <= 0.12 ? 0 : Math.min(1, (facing - 0.12) / 0.55);
-      if (opacity <= 0.02) {
-        return { faceIndex, opacity: 0, transform: "", lines: ["", ""] as [string, string] };
-      }
-
-      const corners = FACE_CORNER_INDICES[faceIndex].map((i) => outerCorners[i]);
-      const cx = (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4;
-      const cy = (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4;
-      // The two in-plane axes of the projected quad, in screen space (each the
-      // average of its two opposite edges so perspective skew stays centred):
-      //   uH runs along the face's "width" edges, uV along its "height" edges.
-      const uHx = (corners[1].x - corners[0].x + corners[2].x - corners[3].x) / 2;
-      const uHy = (corners[1].y - corners[0].y + corners[2].y - corners[3].y) / 2;
-      const uVx = (corners[3].x - corners[0].x + corners[2].x - corners[1].x) / 2;
-      const uVy = (corners[3].y - corners[0].y + corners[2].y - corners[1].y) / 2;
-
-      // Readability guarantee. Choose the label's local axes from the quad so the
-      // text ALWAYS reads left-to-right, upright-ish, foreshortened with the face,
-      // but never mirrored and never vertical:
-      //  (a) baseline = whichever quad edge axis is closest to SCREEN-horizontal;
-      //      if it points left, negate it so text advances rightward.
-      const horizness = (vx: number, vy: number) =>
-        Math.abs(vx) / (Math.hypot(vx, vy) || 1);
-      let baseX: number, baseY: number, downX: number, downY: number;
-      if (horizness(uHx, uHy) >= horizness(uVx, uVy)) {
-        baseX = uHx; baseY = uHy; downX = uVx; downY = uVy;
-      } else {
-        baseX = uVx; baseY = uVy; downX = uHx; downY = uHy;
-      }
-      if (baseX < 0) { baseX = -baseX; baseY = -baseY; }
-      //  (b) down = the OTHER axis; point it down the screen (positive y). Then, if
-      //      the resulting basis is mirrored (negative determinant), negate down so
-      //      the transform is a proper (non-reflected) frame.
-      if (downY < 0) { downX = -downX; downY = -downY; }
-      if (baseX * downY - baseY * downX < 0) { downX = -downX; downY = -downY; }
-
-      // matrix(a b c d e f): local (x,y) -> (a·x + c·y + e, b·x + d·y + f). Dividing
-      // both axes by outerSize makes local units track the face's own (unprojected)
-      // extent, so the label foreshortens exactly with the plane.
-      const a = baseX / outerSize;
-      const b = baseY / outerSize;
-      const c = downX / outerSize;
-      const d = downY / outerSize;
-      const transform = `matrix(${a} ${b} ${c} ${d} ${cx} ${cy})`;
-      return {
-        faceIndex,
-        opacity,
-        transform,
-        lines: splitLabelTwoLines(face.label),
-      };
-    })
-      .filter((l) => l.opacity > 0.02)
-      // Hover preview labels only the face being previewed.
-      .filter((l) => interactionMode === "explore" || l.faceIndex === previewFace);
-  }, [interactionMode, previewFace, outerCorners, cubeRotation.x, cubeRotation.y]);
-
 
   const focusedFace =
     focusedFaceIndex !== null ? CUBE_FACES[focusedFaceIndex] : null;
@@ -1965,10 +1390,6 @@ export function Hypercube3D({
     return generateFaceSummary(focusedFace, project, focusedTaggedElements);
   }, [focusedFace, project, focusedTaggedElements]);
 
-  // Core selection highlights ONLY the inner cube (soft white); the outer
-  // wireframe and struts keep their resting colors so the whole cube doesn't light up.
-  const strutColor = STRUT_COLOR;
-
   // Cube positioning based on selection state
   // When a face is selected: cube shrinks and moves to top-right as NAVIGATION MAP
   // Otherwise: cube is centered and visually prominent
@@ -1977,31 +1398,8 @@ export function Hypercube3D({
   const isDefaultViewRef = useRef(isDefaultView);
   isDefaultViewRef.current = isDefaultView;
 
-  // The chat window (and System Insights drawer) wait for the cube to finish
-  // flying to its top-right dock before appearing, so the transition reads as
-  // two calm steps instead of everything at once. Closing is immediate; moving
-  // between faces while open does not re-trigger the wait.
+  // The insights drawer and chat open with the click; the cube docks behind them.
   const hasSelection = focusedFaceIndex !== null || isCoreSelected || isGeneralChatActive;
-  const [selectionReady, setSelectionReady] = useState(false);
-  useEffect(() => {
-    if (!hasSelection) {
-      setSelectionReady(false);
-      return;
-    }
-    const t = window.setTimeout(() => setSelectionReady(true), DOCK_DURATION_MS - 100);
-    return () => window.clearTimeout(t);
-  }, [hasSelection]);
-
-  // The chat then fades in a beat after the drawer has settled.
-  const [chatFaded, setChatFaded] = useState(false);
-  useEffect(() => {
-    if (!selectionReady) {
-      setChatFaded(false);
-      return;
-    }
-    const t = window.setTimeout(() => setChatFaded(true), 350);
-    return () => window.clearTimeout(t);
-  }, [selectionReady]);
 
   const cubePosition = useMemo(() => {
     const hasFaceSelected = focusedFaceIndex !== null || isCoreSelected || isGeneralChatActive;
@@ -2028,12 +1426,14 @@ export function Hypercube3D({
       return { x: 0, y: 0 };
     }
 
-    const centroid = outerCorners.reduce(
+    // Measured where the cube settles, so the arrows don't track every frame.
+    const corners = projectCorners(OUTER_SIZE, targetRotation);
+    const centroid = corners.reduce(
       (acc, corner) => ({ x: acc.x + corner.x, y: acc.y + corner.y }),
       { x: 0, y: 0 },
     );
-    const centerX = centroid.x / outerCorners.length;
-    const centerY = centroid.y / outerCorners.length;
+    const centerX = centroid.x / corners.length;
+    const centerY = centroid.y / corners.length;
 
     return {
       x: (centerX - 400) * cubePosition.scale,
@@ -2043,7 +1443,7 @@ export function Hypercube3D({
     interactionMode,
     focusedFaceIndex,
     isCoreSelected,
-    outerCorners,
+    targetRotation,
     cubePosition.scale,
   ]);
 
@@ -2153,8 +1553,7 @@ export function Hypercube3D({
         onSendQuestionToChat={handleSendQuestionToChat}
         onGenerateQuestions={handleGenerateQuestions}
         onGeneratedQuestionClick={handleGeneratedQuestionClick}
-        onRefresh={handleRefreshDiagnostics}
-        isOpen={isPanelOpen && hasSelection && selectionReady}
+        isOpen={isPanelOpen && hasSelection}
         onToggle={() => setIsPanelOpen(!isPanelOpen)}
       />
       {/* 3D Scene Container */}
@@ -2177,538 +1576,19 @@ export function Hypercube3D({
         onMouseLeave={handleMouseUp}
         onWheel={handleWheel}
       >
-        {/* SVG for 3D wireframe - Position changes based on mode */}
-        <svg
-          className="absolute left-[1199px] top-[-38px]"
-          style={{
-            left: cubePosition.x,
-            top: cubePosition.y,
-            transform: `translate(-50%, -50%) scale(${cubePosition.scale})`,
-            // Premium easeOutQuint dock — fast to settle, no jarring stop
-            transition:
-              `left ${DOCK_DURATION_MS}ms cubic-bezier(0.55,0,0.2,1), top ${DOCK_DURATION_MS}ms cubic-bezier(0.55,0,0.2,1), transform ${DOCK_DURATION_MS}ms cubic-bezier(0.55,0,0.2,1)`,
-            width: "800px",
-            height: "800px",
-            // Filter halos (edge glow, vertex sparks) extend past the 800×800
-            // box; without this the glow gets a hard clipped seam at the bounds.
-            overflow: "visible",
-          }}
-          viewBox="0 0 800 800"
-        >
-          <defs>
-            {/* Glow filters for different states */}
-            <filter id="glow-stable">
-              <feGaussianBlur stdDeviation="2" result="coloredBlur" />
-              <feMerge>
-                <feMergeNode in="coloredBlur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="glow-pulsing">
-              <feGaussianBlur stdDeviation="3" result="coloredBlur" />
-              <feMerge>
-                <feMergeNode in="coloredBlur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="glow-fractured">
-              {/* Simplified - no noise texture, just a slightly stronger glow */}
-              <feGaussianBlur stdDeviation="3.5" result="coloredBlur" />
-              <feMerge>
-                <feMergeNode in="coloredBlur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-
-            {/* Layered bloom — soft halo + tight core. Kept deliberately gentle:
-                the v1 halo (stdDeviation 10) read as overpowering in playtests. */}
-            <filter id="glow-bloom" x="-60%" y="-60%" width="220%" height="220%">
-              <feGaussianBlur stdDeviation="5" result="halo" />
-              <feGaussianBlur stdDeviation="2" result="core" />
-              <feMerge>
-                <feMergeNode in="halo" />
-                <feMergeNode in="core" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-
-            {/* Per-face glass gradients — light falls from the top, deepening toward the base */}
-            {CUBE_FACES.map((face, i) => {
-              const { hue, satBase, lightBase } = face.tint;
-              return (
-                <linearGradient key={`fg-${i}`} id={`faceGrad-${i}`} x1="0" y1="0" x2="0.15" y2="1">
-                  <stop offset="0%" stopColor={`hsl(${hue} ${satBase + 18}% ${lightBase + 24}%)`} stopOpacity="0.95" />
-                  <stop offset="52%" stopColor={`hsl(${hue} ${satBase + 6}% ${lightBase}%)`} stopOpacity="0.82" />
-                  <stop offset="100%" stopColor={`hsl(${hue} ${satBase}% ${Math.max(6, lightBase - 14)}%)`} stopOpacity="0.92" />
-                </linearGradient>
-              );
-            })}
-
-            {/* Geometric Resonance: per-edge gradients that blend the two
-                adjacent faces' tints along the edge (userSpaceOnUse follows the
-                projected endpoints, so the blend rotates with the cube). */}
-            {interactionMode === "explore" &&
-              resonance.edges.map((edge, idx) => {
-                if (edge.count <= 0) return null;
-                const [ci, cj] = CUBE_EDGE_CORNERS[idx];
-                const a = CUBE_FACES[edge.faceA].tint;
-                const b = CUBE_FACES[edge.faceB].tint;
-                return (
-                  <linearGradient
-                    key={`edgeGrad-${idx}`}
-                    id={`edgeGrad-${idx}`}
-                    gradientUnits="userSpaceOnUse"
-                    x1={outerCorners[ci].x}
-                    y1={outerCorners[ci].y}
-                    x2={outerCorners[cj].x}
-                    y2={outerCorners[cj].y}
-                  >
-                    <stop offset="0%" stopColor={`hsl(${a.hue} ${a.satBase + 30}% ${a.lightBase + 38}%)`} />
-                    <stop offset="100%" stopColor={`hsl(${b.hue} ${b.satBase + 30}% ${b.lightBase + 38}%)`} />
-                  </linearGradient>
-                );
-              })}
-
-            {/* Specular sheen — a soft top-left highlight that reads as glass */}
-            <radialGradient id="specular-glass" cx="30%" cy="20%" r="75%">
-              <stop offset="0%" stopColor="hsl(0 0% 100%)" stopOpacity="0.30" />
-              <stop offset="42%" stopColor="hsl(0 0% 100%)" stopOpacity="0.06" />
-              <stop offset="100%" stopColor="hsl(0 0% 100%)" stopOpacity="0" />
-            </radialGradient>
-
-            {/* Vertex spark gradient */}
-            <radialGradient id="vertex-spark" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="hsl(280 90% 92%)" stopOpacity="1" />
-              <stop offset="60%" stopColor="hsl(275 80% 72%)" stopOpacity="0.5" />
-              <stop offset="100%" stopColor="hsl(270 70% 60%)" stopOpacity="0" />
-            </radialGradient>
-
-            {/* Animation for pulsing glow */}
-            <style>
-              {`
-              @keyframes pulse-glow {
-                0%, 100% { opacity: 0.6; }
-                50% { opacity: 1; }
-              }
-              .glow-pulsing {
-                animation: pulse-glow 2.5s ease-in-out infinite;
-              }
-              @keyframes vertex-twinkle {
-                0%, 100% { opacity: 0.55; }
-                50% { opacity: 0.95; }
-              }
-              .vertex-twinkle {
-                animation: vertex-twinkle 3.4s ease-in-out infinite;
-              }
-            `}
-            </style>
-          </defs>
-
-          {/* Outer cube edges */}
-          {cubeEdges.map(([i, j], idx) => {
-            // Calculate face color based on edge orientation
-            const midPoint = {
-              x: (outerCorners[i].x + outerCorners[j].x) / 2,
-              y: (outerCorners[i].y + outerCorners[j].y) / 2,
-              z: (outerCorners[i].z + outerCorners[j].z) / 2,
-            };
-
-            // Determine which face this edge belongs to (approximate)
-            let faceHue = 270; // Default purple
-            if (midPoint.z > 50)
-              faceHue = 280; // Front face - Reality Planes
-            else if (midPoint.z < -50)
-              faceHue = 160; // Back face - State Mapping
-            else if (midPoint.x > 50)
-              faceHue = 45; // Right face - Sensory Domains
-            else if (midPoint.x < -50)
-              faceHue = 260; // Left face - Trait Mapping
-            else if (midPoint.y < -50)
-              faceHue = 320; // Top face - Meaning Architecture
-            else if (midPoint.y > 50) faceHue = 195; // Bottom face - Presence
-
-            // ── Geometric Resonance overlay (Explore mode only) ──
-            // The edge's stroke encodes the relationship between its two faces:
-            //  • resonance > 0 → glows in the blended tint, thicker/brighter with count
-            //  • resonance = 0 but both faces populated → faint dashed "unexamined
-            //    relationship" hint
-            //  • either face empty → plain wireframe (unchanged)
-            const exploring = interactionMode === "explore";
-            const edge = resonance.edges[idx];
-            const isSelectedEdge = exploring && selectedEdgeIndex === idx;
-
-            // Defaults preserve the original wireframe appearance.
-            let stroke = `hsl(${faceHue} 30% 50%)`;
-            let strokeWidth = 2.5;
-            let dash: string | undefined = undefined;
-            let filterId = "glow-stable";
-            let opacity =
-              exploring && focusedFaceIndex !== null ? 0.4 : 0.7;
-
-            if (exploring && edge) {
-              if (edge.count > 0) {
-                const ratio =
-                  resonance.maxCount > 0 ? edge.count / resonance.maxCount : 0;
-                stroke = `url(#edgeGrad-${idx})`;
-                // Restrained ramp — v1 (3 + 4.5·ratio at 0.95 opacity) bloomed
-                // too hard; the edge should read, not shout.
-                strokeWidth = 2.5 + ratio * 3;
-                opacity = 0.45 + ratio * 0.3;
-                filterId = "glow-bloom";
-              } else if (edge.bothNonEmpty) {
-                stroke = `hsl(${Math.round(edge.hue)} 55% 62%)`;
-                strokeWidth = 2;
-                dash = "3 7";
-                opacity = 0.32;
-              }
-            }
-            if (isSelectedEdge) {
-              opacity = 1;
-              strokeWidth += 2;
-              filterId = "glow-bloom";
-            }
-
-            return (
-              <g key={`outer-${idx}`}>
-                <line
-                  x1={outerCorners[i].x}
-                  y1={outerCorners[i].y}
-                  x2={outerCorners[j].x}
-                  y2={outerCorners[j].y}
-                  stroke={stroke}
-                  strokeWidth={strokeWidth}
-                  strokeDasharray={dash}
-                  strokeLinecap="round"
-                  filter={`url(#${filterId})`}
-                  opacity={opacity}
-                  style={{
-                    transition:
-                      "opacity 0.5s ease, stroke-width 0.3s ease",
-                  }}
-                />
-                {exploring && (
-                  // Invisible fat hit-target so the thin edge is easy to click.
-                  <line
-                    x1={outerCorners[i].x}
-                    y1={outerCorners[i].y}
-                    x2={outerCorners[j].x}
-                    y2={outerCorners[j].y}
-                    stroke="transparent"
-                    strokeWidth={16}
-                    strokeLinecap="round"
-                    style={{ cursor: "pointer", pointerEvents: "stroke" }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      selectEdge(idx);
-                    }}
-                  />
-                )}
-              </g>
-            );
-          })}
-
-          {/* Inner cube edges - always visible, glow electric purple when Core is selected, cyan when face is selected */}
-          {cubeEdges.map(([i, j], idx) => {
-            const midPoint = {
-              x: (innerCorners[i].x + innerCorners[j].x) / 2,
-              y: (innerCorners[i].y + innerCorners[j].y) / 2,
-              z: (innerCorners[i].z + innerCorners[j].z) / 2,
-            };
-
-            // When Core is selected, the inner cube carries a soft white glow
-            // (the ONLY highlight in that state — no icon, no outer lighting).
-            // When a face is selected, inner cube glows cyan (like the selection indicator)
-            const hasFaceSelected = focusedFaceIndex !== null;
-            const glowColor = isCoreSelected
-              ? "hsl(0 0% 96%)"
-              : hasFaceSelected
-                ? "hsl(185 70% 55%)" // Cyan glow when any face is selected
-                : undefined;
-
-            let faceHue = 270;
-            if (midPoint.z > 20) faceHue = 280;
-            else if (midPoint.z < -20) faceHue = 160;
-            else if (midPoint.x > 20) faceHue = 45;
-            else if (midPoint.x < -20) faceHue = 260;
-            else if (midPoint.y < -20) faceHue = 320;
-            else if (midPoint.y > 20) faceHue = 195;
-
-            // Make inner cube more visible in minimap mode or when face is selected
-            const isMinimapMode =
-              (focusedFaceIndex !== null || isCoreSelected) &&
-              interactionMode === "default";
-
-            // Enhanced visibility when a face is selected (shows inner cube outline)
-            const isHighlighted = isCoreSelected || hasFaceSelected;
-
-            return (
-              <line
-                key={`inner-${idx}`}
-                x1={innerCorners[i].x}
-                y1={innerCorners[i].y}
-                x2={innerCorners[j].x}
-                y2={innerCorners[j].y}
-                stroke={glowColor || `hsl(${faceHue} 30% 50%)`}
-                strokeWidth={isHighlighted ? "3" : "2.5"}
-                strokeLinecap="round"
-                filter={
-                  isCoreSelected ? "url(#glow-pulsing)" : "url(#glow-stable)"
-                }
-                opacity={isHighlighted ? 0.9 : isMinimapMode ? 0.8 : 0.7}
-                style={{
-                  transition:
-                    "stroke 0.4s ease, stroke-width 0.4s ease, opacity 0.4s ease, filter 0.4s ease",
-                  filter: isHighlighted
-                    ? isCoreSelected
-                      ? "drop-shadow(0 0 6px hsl(0 0% 100% / 0.55))"
-                      : "drop-shadow(0 0 6px hsl(185 70% 50%))"
-                    : undefined,
-                }}
-              />
-            );
-          })}
-
-          {/* Diagonal struts */}
-          {outerCorners.map((outer, i) => (
-            <line
-              key={`strut-${i}`}
-              x1={innerCorners[i].x}
-              y1={innerCorners[i].y}
-              x2={outer.x}
-              y2={outer.y}
-              stroke={strutColor}
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              filter="url(#glow-stable)"
-              opacity={
-                interactionMode === "explore" && focusedFaceIndex !== null
-                  ? 0.3
-                  : 0.6
-              }
-              style={{ transition: "opacity 0.5s ease" }}
-            />
-          ))}
-
-          {/* Glowing vertices — outer corners spark, nearer ones brighter */}
-          {outerCorners.map((c, i) => {
-            // Nearer corners (smaller z) read brighter; scale radius + opacity by depth
-            const depth = Math.max(0, Math.min(1, 1 - (c.z + 200) / 400));
-            const dim =
-              interactionMode === "explore" && focusedFaceIndex !== null ? 0.45 : 1;
-            return (
-              <circle
-                key={`vertex-${i}`}
-                cx={c.x}
-                cy={c.y}
-                r={2 + depth * 2.4}
-                fill="url(#vertex-spark)"
-                opacity={(0.45 + depth * 0.5) * dim}
-                filter="url(#glow-bloom)"
-                className="vertex-twinkle"
-                style={{ transition: "opacity 0.5s ease" }}
-              />
-            );
-          })}
-
-          {/* Core selection renders NO center glyph/dot — the soft white glow
-              on the inner cube (above) is the whole highlight. */}
-
-          {/* Face Planes with Identity System — depth-sorted (far first) for correct occlusion */}
-          {FACE_CORNER_INDICES
-            .map((idxs, faceIndex) => ({
-              faceIndex,
-              avgZ: idxs.reduce((s, i) => s + outerCorners[i].z, 0) / 4,
-            }))
-            .sort((a, b) => b.avgZ - a.avgZ)
-            .map(({ faceIndex }) => {
-              const face = CUBE_FACES[faceIndex];
-              const intensity = calculateFaceIntensity(face);
-              const { hue, satBase, lightBase } = face.tint;
-              const saturation = satBase + intensity.completion * 20;
-              const lightness = lightBase + intensity.glowIntensity * 15;
-
-              // A face is "front" if it's the one actually facing the camera
-              const isFrontFace = currentFrontFaceIndex === faceIndex;
-              // A face is "focused" if it's selected in the UI
-              const isFocused = focusedFaceIndex === faceIndex;
-              const isHovered = hoveredFace === faceIndex;
-              // Edge Resonance: both faces adjacent to the selected edge get a
-              // subtle fill tint so the "opened book" reads as one relationship.
-              const isEdgeAdjacent =
-                interactionMode === "explore" &&
-                selectedEdgeIndex !== null &&
-                (EDGE_ADJACENT_FACES[selectedEdgeIndex][0] === faceIndex ||
-                  EDGE_ADJACENT_FACES[selectedEdgeIndex][1] === faceIndex);
-              // Dim non-front faces when we have a focused face
-              const isPreview = previewFace === faceIndex;
-              const isDimmed =
-                (focusedFaceIndex !== null && !isFocused && !isFrontFace) ||
-                (previewFace !== null && !isPreview && !isFrontFace);
-              // In default mode with selection, only highlight the front-facing face
-              // When Core is selected, no faces should be active/highlighted
-              const isActive =
-                !isCoreSelected && focusedFaceIndex !== null
-                  ? isFrontFace
-                  : isPreview && isFrontFace;
-
-              // Corner indices for this face (shared with the depth sort above)
-              const faceCorners = FACE_CORNER_INDICES[faceIndex].map((i) => outerCorners[i]);
-
-              // Calculate face center
-              const centerX = faceCorners.reduce((sum, c) => sum + c.x, 0) / 4;
-              const centerY = faceCorners.reduce((sum, c) => sum + c.y, 0) / 4;
-              const centerZ = faceCorners.reduce((sum, c) => sum + c.z, 0) / 4;
-
-              // Create SVG path for face polygon
-              const pathData =
-                `M ${faceCorners[0].x} ${faceCorners[0].y} ` +
-                faceCorners
-                  .slice(1)
-                  .map((c) => `L ${c.x} ${c.y}`)
-                  .join(" ") +
-                " Z";
-
-              const glowColor = `hsl(${hue} ${saturation + 10}% ${lightness + 15}%)`;
-
-              // Glow filter based on pattern
-              const filterUrl =
-                intensity.glowPattern === "stable"
-                  ? "url(#glow-stable)"
-                  : intensity.glowPattern === "pulsing"
-                    ? "url(#glow-pulsing)"
-                    : "url(#glow-fractured)";
-
-              // Depth: near faces (small centerZ) read solid & glassy, far faces fade.
-              const depthFactor = Math.max(0.28, 1 - (centerZ + 200) / 400);
-              const faceOpacity = isActive
-                ? 0.52 // Active/front face — strongest
-                : isEdgeAdjacent
-                  ? 0.44 // Both faces of the selected edge — subtle shared tint
-                  : isCoreSelected
-                    ? 0.08 // Very dim when Core is selected — inner cube is the focus
-                    : isDimmed
-                      ? 0.13 // Non-active when something is focused
-                      : 0.16 + depthFactor * 0.3; // translucent glass, weighted by depth
-              // Specular sheen strength — CONTINUOUS (no thresholds) so nothing
-              // pops on/off as the cube rotates. 0 on dim/core faces.
-              const facingStrength = isCoreSelected || isDimmed ? 0 : Math.max(0, depthFactor - 0.45);
-              const specularOpacity = facingStrength * 1.15;
-
-              return (
-                <g key={`face-${faceIndex}`}>
-                  {/* Glass gradient plane. Filter only toggles on the SELECTED face
-                    (a deliberate, one-off state change) — never on rotation, to
-                    avoid the flicker a per-frame threshold would cause. */}
-                  <path
-                    d={pathData}
-                    fill={`url(#faceGrad-${faceIndex})`}
-                    fillOpacity={faceOpacity}
-                    stroke={glowColor}
-                    strokeWidth={isActive ? "3" : isEdgeAdjacent ? "2" : "1.25"}
-                    strokeOpacity={isActive ? 1 : isEdgeAdjacent ? 0.85 : 0.6}
-                    strokeLinejoin="round"
-                    filter={isActive ? filterUrl : undefined}
-                    className={
-                      intensity.glowPattern === "pulsing" && isActive
-                        ? "glow-pulsing"
-                        : ""
-                    }
-                    style={{
-                      // Only transition selection-driven props. NOT fill-opacity —
-                      // it updates every rotation frame; a transition there makes it
-                      // lag/smear behind the turn. Let it track rotation exactly.
-                      transition:
-                        "stroke 0.4s ease, stroke-width 0.4s ease, stroke-opacity 0.4s ease",
-                      pointerEvents: "none",
-                    }}
-                  />
-                  {/* Specular sheen — ALWAYS rendered (opacity may be 0) so it never
-                    mounts/unmounts mid-rotation. Sells the glass on front planes. */}
-                  <path
-                    d={pathData}
-                    fill="url(#specular-glass)"
-                    fillOpacity={specularOpacity}
-                    style={{ pointerEvents: "none", mixBlendMode: "screen" }}
-                  />
-                </g>
-              );
-            })}
-
-          {/* Explore mode: re-draw the FULL hypercube frame ON TOP of the
-              (translucent) face planes so nothing gets occluded by the near
-              face at any angle. Two parts, each covering every element so none
-              can silently drop out:
-                • all 12 inner-cube edges — including the 4 vertical connectors
-                  that otherwise wash out against the bright near-face center
-                • all 8 inner→outer connecting struts, so the hypercube reads
-                  as one nested figure while the perspective labels are shown. */}
-          {(interactionMode === "explore" || previewFace !== null) && (
-            <g style={{ pointerEvents: "none" }}>
-              {/* One filter on the group, not per line: a perfectly horizontal or
-                  vertical line (a face turned straight on) has a zero-size bounding
-                  box, which makes a per-line SVG filter drop it entirely. */}
-              <g filter="url(#glow-stable)">
-              {cubeEdges.map(([i, j], idx) => (
-                <line
-                  key={`inner-explore-${idx}`}
-                  x1={innerCorners[i].x}
-                  y1={innerCorners[i].y}
-                  x2={innerCorners[j].x}
-                  y2={innerCorners[j].y}
-                  stroke={EDGE_COLOR}
-                  strokeWidth={1.75}
-                  strokeLinecap="round"
-                  opacity={0.75}
-                />
-              ))}
-              </g>
-              {outerCorners.map((outer, i) => (
-                <line
-                  key={`strut-explore-${i}`}
-                  x1={innerCorners[i].x}
-                  y1={innerCorners[i].y}
-                  x2={outer.x}
-                  y2={outer.y}
-                  stroke={STRUT_COLOR}
-                  strokeWidth={1.25}
-                  strokeLinecap="round"
-                  opacity={0.5}
-                  filter="url(#glow-stable)"
-                />
-              ))}
-            </g>
-          )}
-
-          {/* v3 perspective face labels — the face name written ON each face
-              (affine-mapped onto the projected quad), regular weight, no stroke,
-              wrapped onto two lines, fading as the face turns from the camera. */}
-          {perspectiveFaceLabels.map(({ faceIndex, opacity, transform, lines }) => {
-            const face = CUBE_FACES[faceIndex];
-            return (
-              <text
-                key={`face-label-${faceIndex}`}
-                transform={transform}
-                textAnchor="middle"
-                fontSize={19}
-                fontWeight={400}
-                letterSpacing="0.01em"
-                fill={`hsl(${face.tint.hue} 60% 90%)`}
-                opacity={opacity}
-                style={{
-                  pointerEvents: "none",
-                  userSelect: "none",
-                  fontFamily:
-                    "var(--font-poppins), 'Inter', system-ui, -apple-system, sans-serif",
-                }}
-              >
-                <tspan x="0" dy="-0.1em">{lines[0]}</tspan>
-                {lines[1] && (
-                  <tspan x="0" dy="1.05em">{lines[1]}</tspan>
-                )}
-              </text>
-            );
-          })}
-        </svg>
+        <HypercubeScene
+          rotationStore={rotation}
+          position={cubePosition}
+          dockMs={dockMs}
+          interactionMode={interactionMode}
+          previewFace={previewFace}
+          focusedFaceIndex={focusedFaceIndex}
+          isCoreSelected={isCoreSelected}
+          selectedEdgeIndex={selectedEdgeIndex}
+          resonance={resonance}
+          faceVisuals={faceVisuals}
+          onSelectEdge={selectEdge}
+        />
 
         {/* Hover preview: a reminder of what the hovered face is about, in the
             free space to the right of the cube. */}
@@ -2718,7 +1598,7 @@ export function Hypercube3D({
             const blurb = FACE_BLURBS[face.id];
             const hue = face.id === "realityPlanes" ? 286 : face.tint.hue;
             const Icon = FACE_ICONS[face.id] || Box;
-            const count = calculateFaceIntensity(face).elementCount;
+            const count = faceVisuals[face.id].elementCount;
             return (
               // Static wrapper centres vertically; framer owns only the inner slide/fade
               // (its transform would otherwise override a centring translate).
@@ -2760,7 +1640,7 @@ export function Hypercube3D({
                     <p className="text-sm leading-relaxed text-white/65">{blurb?.impact}</p>
                   </div>
                   <p className="mt-4 text-[11px] text-white/45">
-                    {Number.isFinite(count) && count > 0 ? `${count} tagged element${count === 1 ? "" : "s"} on this face` : "Nothing tagged here yet"}
+                    {Math.round(faceVisuals[face.id].completion * 100)}% developed · {count > 0 ? `${count} tagged element${count === 1 ? "" : "s"}` : "nothing tagged yet"}
                   </p>
                 </div>
               </motion.div>
@@ -2817,7 +1697,7 @@ export function Hypercube3D({
             const isFocused = focusedFaceIndex === index;
             const isDimmed =
               (focusedFaceIndex !== null && focusedFaceIndex !== index) || isGeneralChatActive;
-            const intensity = calculateFaceIntensity(face);
+            const intensity = faceVisuals[face.id];
 
             const { hue, satBase, lightBase } = face.tint;
             // Clamp visual drivers so unusual data values do not distort button colors.
@@ -3101,7 +1981,13 @@ export function Hypercube3D({
           )}
 
         {/* Keyboard hints */}
-        <div className="hypercube-ui-panel absolute bottom-4 left-4 z-10 text-xs text-muted-foreground/60">
+        <div
+          className={cn(
+            "hypercube-ui-panel absolute bottom-4 z-10 text-xs text-muted-foreground/60",
+            // Clear of the insights drawer when it is open
+            isPanelOpen && hasSelection ? "left-[340px]" : "left-4",
+          )}
+        >
           <div className="flex items-center gap-4">
             {interactionMode === "explore" ? (
               <>
@@ -3122,7 +2008,7 @@ export function Hypercube3D({
               <>
                 <span className="text-cyan-400/70">📊 Sensemaking</span>
                 <span className="text-muted-foreground/40">|</span>
-                <span>Use top menu to navigate faces</span>
+                <span>Switch faces from the buttons on the left</span>
                 <span className="text-muted-foreground/40">|</span>
                 <span>
                   <kbd className="px-1.5 py-0.5 rounded bg-muted/30 text-muted-foreground text-[10px]">
@@ -3133,10 +2019,10 @@ export function Hypercube3D({
               </>
             ) : (
               <>
-                <span className="text-purple-400/70">🌐 Default Mode</span>
-                <span className="text-muted-foreground/40">|</span>
                 <span>
-                  Select a face from the top menu to begin sensemaking
+                  {Object.values(faceVisuals).every((face) => face.completion === 0)
+                    ? "Faces fill in as you answer Framing questions and tag canvas elements"
+                    : "Pick a face on the left to work on it"}
                 </span>
                 <span className="text-muted-foreground/40">|</span>
                 <span>
@@ -3626,10 +2512,12 @@ export function Hypercube3D({
           })()}
 
         {/* CENTER PANEL - AI Chatbot + Tagged Elements (bottom-right dock) */}
-        {interactionMode === "default" && selectionReady && (focusedFace || isGeneralChatActive || isCoreSelected) && currentChatKey && (
-          <div
-            className="absolute inset-0 flex flex-col justify-center pt-[16px] pb-[16px] pointer-events-none z-20 transition-[opacity,transform] duration-[800ms] ease-out"
-            style={{ opacity: chatFaded ? 1 : 0, transform: chatFaded ? "translateY(0)" : "translateY(14px)" }}
+        {interactionMode === "default" && (focusedFace || isGeneralChatActive || isCoreSelected) && currentChatKey && (
+          <motion.div
+            className="absolute inset-0 flex flex-col justify-center pt-[16px] pb-[16px] pointer-events-none z-20"
+            initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, ease: "easeOut" }}
           >
             {/* Main Chat Area. Left padding clears the compact icon rail (more
                 when the System Insights drawer is open). Right padding clears
@@ -3641,8 +2529,8 @@ export function Hypercube3D({
               className={cn(
                 "w-full pointer-events-none overflow-visible px-4 flex justify-center",
                 isPanelOpen
-                  ? "md:pl-[440px] md:pr-[300px] xl:pl-[460px] xl:pr-[340px]"
-                  : "md:pl-[120px] md:pr-[300px] xl:pl-[160px] xl:pr-[340px]",
+                  ? "md:pl-[440px] md:pr-[330px] xl:pl-[460px] xl:pr-[340px]"
+                  : "md:pl-[120px] md:pr-[330px] xl:pl-[160px] xl:pr-[340px]",
               )}
             >
               <div className="relative w-full max-w-[1120px]">
@@ -3785,7 +2673,7 @@ export function Hypercube3D({
                             </div>
                           ) : (
                             <div
-                              className="chat-scrollbar max-h-[44vh] overflow-y-auto p-2 space-y-2"
+                              className="chat-scrollbar max-h-[min(44vh,calc(100vh-425px))] overflow-y-auto p-2 space-y-2"
                               style={{
                                 "--chat-scrollbar-hue": railHue,
                               } as React.CSSProperties}
@@ -3842,7 +2730,7 @@ export function Hypercube3D({
             </div>
 
 
-          </div>
+          </motion.div>
         )}
 
       </div>

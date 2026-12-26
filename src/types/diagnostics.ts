@@ -51,14 +51,6 @@ export interface EnrichedDiagnostic extends Diagnostic {
     /** Current value */
     currentValue: number | string;
   };
-
-  /** Cooldown metadata for deduplication */
-  cooldown?: {
-    /** Hash key for identifying duplicate diagnostics */
-    hashKey: string;
-    /** When this diagnostic can be shown again (timestamp) */
-    nextShowTime: number;
-  };
 }
 
 export interface DiagnosticState {

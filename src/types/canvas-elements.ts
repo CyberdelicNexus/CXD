@@ -142,6 +142,18 @@ export const HYPERCUBE_FACE_TAGS: HypercubeFaceTag[] = [
   'Core',
 ];
 
+// One colour per face, used by every view (hues match the faces of the cube).
+// Kept as hex because callers append an alpha suffix (`${color}40`).
+export const HYPERCUBE_FACE_COLORS: Record<HypercubeFaceTag, string> = {
+  'Reality Planes': '#CF7DE8',
+  'Sensory Domains': '#F2CC5A',
+  'Presence Types': '#6CCEEF',
+  'State Mapping': '#5FDDB3',
+  'Trait Mapping': '#A682ED',
+  'Meaning Architecture': '#EC79C6',
+  'Core': '#BD88F2',
+};
+
 // Map CXDSectionId to HypercubeFaceTag for semantic tag checking.
 // Sections without a cube face (desiredChange, humanContext, experienceFlow) are absent.
 export const SECTION_TO_FACE_TAG: Record<string, HypercubeFaceTag> = {
