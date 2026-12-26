@@ -8,6 +8,7 @@ import {
   BOARD_W, BOARD_H, NOTE_W, NOTE_H, BLOCK_W,
   type Fam,
 } from './templates-quickstart';
+import { HEX } from './hexagon-gradients';
 
 // ─── One template per experience element, plus the generic flow/timeline pair ─
 // Each anchors an experienceBlock (live framing data) and radiates the
@@ -103,9 +104,9 @@ const humanContext: TemplateDefinition = {
     note('hc-n2', 900, 200, 'Audience Desires', '✨', NOTE_ROYAL, 'What do they wish for, even if they would not say it out loud?'),
     note('hc-n3', 1240, 200, 'Their Role', '🎭', NOTE_VIOLET, 'Observer, participant, co-creator, architect? How much agency?'),
     divider('hc-div', 560, 600, 1500, 600, 'rgba(96,165,250,0.25)'),
-    board('hc-p1', 620, 660, 'Persona A', '#F472B6'),
-    board('hc-p2', 900, 660, 'Persona B', '#8B5CF6'),
-    board('hc-p3', 1180, 660, 'Interviews', '#22D3EE'),
+    board('hc-p1', 620, 660, 'Persona A', HEX.magenta),
+    board('hc-p2', 900, 660, 'Persona B', HEX.violet),
+    board('hc-p3', 1180, 660, 'Interviews', HEX.cyan),
     ...personaInterior('hci-a', 'hc-p1-child', 'Persona A'),
     ...personaInterior('hci-b', 'hc-p2-child', 'Persona B'),
     ...researchInterior('hci-r', 'hc-p3-child'),
@@ -120,7 +121,7 @@ const humanContext: TemplateDefinition = {
 
 // ─── 3. Reality Planes ───────────────────────────────────────────────────────
 
-const REALITY_HEX = ['#8B5CF6', '#22D3EE', '#F97316', '#EC4899', '#34D399', '#6366F1', '#F472B6'];
+const REALITY_HEX = [HEX.violet, HEX.cyan, HEX.dusk, HEX.pink, HEX.emerald, HEX.indigo, HEX.magenta];
 const REALITY_ITEMS = [
   { title: 'Physical', hex: REALITY_HEX[0] },
   { title: 'Virtual', hex: REALITY_HEX[1] },
@@ -151,11 +152,11 @@ const realityPlanes: TemplateDefinition = {
 // ─── 4. Sensory Domains ──────────────────────────────────────────────────────
 
 const SENSORY_ITEMS = [
-  { title: 'Visual', hex: '#EC4899' },
-  { title: 'Auditory', hex: '#8B5CF6' },
-  { title: 'Olfactory', hex: '#22D3EE' },
-  { title: 'Gustatory', hex: '#6366F1' },
-  { title: 'Haptic', hex: '#F97316' },
+  { title: 'Visual', hex: HEX.pink },
+  { title: 'Auditory', hex: HEX.violet },
+  { title: 'Olfactory', hex: HEX.cyan },
+  { title: 'Gustatory', hex: HEX.indigo },
+  { title: 'Haptic', hex: HEX.dusk },
 ];
 
 const sensoryDomains: TemplateDefinition = {
@@ -186,12 +187,12 @@ const sensoryDomains: TemplateDefinition = {
 // ─── 5. Presence Types ───────────────────────────────────────────────────────
 
 const PRESENCE_ITEMS = [
-  { title: 'Mental', hex: '#22D3EE' },
-  { title: 'Emotional', hex: '#F472B6' },
-  { title: 'Social', hex: '#8B5CF6' },
-  { title: 'Embodied', hex: '#34D399' },
-  { title: 'Environmental', hex: '#F97316' },
-  { title: 'Active', hex: '#60A5FA' },
+  { title: 'Mental', hex: HEX.cyan },
+  { title: 'Emotional', hex: HEX.magenta },
+  { title: 'Social', hex: HEX.violet },
+  { title: 'Embodied', hex: HEX.emerald },
+  { title: 'Environmental', hex: HEX.dusk },
+  { title: 'Active', hex: HEX.blue },
 ];
 
 const presenceTypes: TemplateDefinition = {
@@ -360,7 +361,7 @@ const campaignTimeline: TemplateDefinition = {
         { ...storyboard(`ct-${p.key}-sb`, zx + 40, 620, 320, 250), containerId: `ct-${p.key}` },
       ];
     }),
-    board('ct-assets', 2060, 260, 'Assets', '#8B5CF6'),
+    board('ct-assets', 2060, 260, 'Assets', HEX.violet),
     ...moodboardInterior('cti-a', 'ct-assets-child'),
   ] as CanvasElement[],
   edges: [

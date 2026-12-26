@@ -20,6 +20,7 @@ import {
   STATE_QUADRANTS,
   TRAIT_QUADRANTS,
 } from '@/types/cxd-schema';
+import { HEX } from '@/lib/hexagon-gradients';
 
 // ─── Layout ──────────────────────────────────────────────────────────
 // Each answered section becomes a HUB — the same Experience-block card users
@@ -141,14 +142,14 @@ const NOTE_MIDNIGHT = 'linear-gradient(135deg, #0F1420 0%, #1B2A44 100%)';
 const NOTE_VIOLET = 'linear-gradient(135deg, #1A1230 0%, #2B1C52 100%)';
 
 const SENSORY_HEX: Record<string, string> = {
-  visual: '#EC4899',
-  auditory: '#8B5CF6',
-  olfactory: '#22D3EE',
-  gustatory: '#6366F1',
-  haptic: '#F97316',
+  visual: HEX.pink,
+  auditory: HEX.violet,
+  olfactory: HEX.cyan,
+  gustatory: HEX.indigo,
+  haptic: HEX.dusk,
 };
-const PRESENCE_HEX = ['#22D3EE', '#F472B6', '#8B5CF6', '#34D399', '#F97316', '#60A5FA'];
-const REALITY_HEX = ['#8B5CF6', '#22D3EE', '#F97316', '#EC4899', '#34D399', '#6366F1', '#F472B6'];
+const PRESENCE_HEX = [HEX.cyan, HEX.magenta, HEX.violet, HEX.emerald, HEX.dusk, HEX.blue];
+const REALITY_HEX = [HEX.violet, HEX.cyan, HEX.dusk, HEX.pink, HEX.emerald, HEX.indigo, HEX.magenta];
 
 // ─── Element factories ───────────────────────────────────────────────
 
@@ -374,8 +375,8 @@ function humanContextSatellites(_project: CXDProject, hub: Hub, tag?: HypercubeF
   // Notes are NOT wired to the hub — each is wired to its own persona, since
   // the pain points and opportunities belong to that person, not the section.
   const rightX = hub.x + hub.width + SAT_GAP;
-  const b1 = makeBoard(rightX, hub.y, 'Persona 1', '#8B5CF6', tag);
-  const b2 = makeBoard(rightX, hub.y + BOARD_H + SAT_ROW_GAP, 'Persona 2', '#22D3EE', tag);
+  const b1 = makeBoard(rightX, hub.y, 'Persona 1', HEX.violet, tag);
+  const b2 = makeBoard(rightX, hub.y + BOARD_H + SAT_ROW_GAP, 'Persona 2', HEX.cyan, tag);
 
   const leftX = hub.x - SAT_GAP - NOTE_W;
   const n1 = makeNote(leftX, hub.y, 'Core Pain Points', '💢', NOTE_ROYAL, tag);

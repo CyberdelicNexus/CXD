@@ -5,6 +5,7 @@ import {
   title, caption, divider, note, board, container, shape, storyboard, edge, zone, type Fam,
   NOTE_TEAL, NOTE_ROYAL, NOTE_VIOLET, NOTE_EMERALD, NOTE_PURPLE,
 } from './templates-quickstart';
+import { HEX } from './hexagon-gradients';
 
 // ─── Classic templates, rebuilt against the design system ───────────────────
 // The original 8 flat templates ("boxes with prompts") were rejected once the
@@ -79,14 +80,14 @@ const immersiveCanvas: TemplateDefinition = {
 
     ...zone('ic-aud', 40, 140, 540, 420, 'Audience', 'ocean',
       'Who arrives, and with what expectations?'),
-    board('ic-aud-b1', 76, 280, 'Personas', '#60A5FA', 'ic-aud'),
-    board('ic-aud-b2', 278, 280, 'Interviews', '#22D3EE', 'ic-aud'),
+    board('ic-aud-b1', 76, 280, 'Personas', HEX.blue, 'ic-aud'),
+    board('ic-aud-b2', 278, 280, 'Interviews', HEX.cyan, 'ic-aud'),
 
     ...zone('ic-sen', 1580, 140, 660, 420, 'Sensory Domains', 'rose',
       'One hexagon per sense — open it and collect references.'),
-    board('ic-sen-b1', 1616, 280, 'Visual', '#EC4899', 'ic-sen'),
-    board('ic-sen-b2', 1818, 280, 'Auditory', '#8B5CF6', 'ic-sen'),
-    board('ic-sen-b3', 2020, 280, 'Haptic', '#F97316', 'ic-sen'),
+    board('ic-sen-b1', 1616, 280, 'Visual', HEX.pink, 'ic-sen'),
+    board('ic-sen-b2', 1818, 280, 'Auditory', HEX.violet, 'ic-sen'),
+    board('ic-sen-b3', 2020, 280, 'Haptic', HEX.dusk, 'ic-sen'),
 
     ...zone('ic-spa', 40, 1120, 540, 420, 'Spatial Layout', 'emerald',
       'Sketch or upload the space. Where do bodies move?'),
@@ -94,9 +95,9 @@ const immersiveCanvas: TemplateDefinition = {
 
     ...zone('ic-nar', 1580, 1120, 660, 420, 'Narrative Arc', 'glacier',
       'Beginning, climax, resolution — each gets its own board.'),
-    board('ic-nar-b1', 1616, 1260, 'Beginning', '#22D3EE', 'ic-nar'),
-    board('ic-nar-b2', 1818, 1260, 'Climax', '#A78BFA', 'ic-nar'),
-    board('ic-nar-b3', 2020, 1260, 'Resolution', '#34D399', 'ic-nar'),
+    board('ic-nar-b1', 1616, 1260, 'Beginning', HEX.cyan, 'ic-nar'),
+    board('ic-nar-b2', 1818, 1260, 'Climax', HEX.electric, 'ic-nar'),
+    board('ic-nar-b3', 2020, 1260, 'Resolution', HEX.emerald, 'ic-nar'),
   ] as CanvasElement[],
   edges: [
     edge('ic-e1', 'ic-core', 'ic-aud', 'ocean'),
@@ -121,18 +122,18 @@ const eventBlueprint: TemplateDefinition = {
     ...zone('eb-pre', 40, 160, 700, 520, 'Pre-Production', 'violet',
       'Everything that must be true before doors open.'),
     note('eb-pre-n', 76, 310, 'Checklist', '📋', NOTE_VIOLET, 'Venue, permits, gear, people.', 'eb-pre'),
-    board('eb-pre-b', 368, 310, 'Logistics', '#8B5CF6', 'eb-pre'),
+    board('eb-pre-b', 368, 310, 'Logistics', HEX.violet, 'eb-pre'),
 
     ...zone('eb-live', 800, 160, 700, 740, 'Live Experience', 'sunset',
       'The event itself. Script the peak, then protect it.'),
     note('eb-live-n', 836, 310, 'Peak Moment', '✨', NOTE_PURPLE, 'What must every participant feel at least once?', 'eb-live'),
-    board('eb-live-b', 1128, 310, 'Moments', '#F97316', 'eb-live'),
+    board('eb-live-b', 1128, 310, 'Moments', HEX.dusk, 'eb-live'),
     runOfShowTable('eb-live-t', 836, 680, 'eb-live'),
 
     ...zone('eb-post', 1560, 160, 700, 520, 'Post-Experience', 'rose',
       'The echo: follow-ups, debriefs, and what carries forward.'),
     note('eb-post-n', 1596, 310, 'Debrief', '💭', NOTE_ROYAL, 'What worked, what broke, what surprised.', 'eb-post'),
-    board('eb-post-b', 1888, 310, 'Learnings', '#EC4899', 'eb-post'),
+    board('eb-post-b', 1888, 310, 'Learnings', HEX.pink, 'eb-post'),
   ] as CanvasElement[],
   edges: [
     edge('eb-e1', 'eb-pre', 'eb-live', 'violet'),
@@ -169,9 +170,9 @@ const productCanvas: TemplateDefinition = {
     note('pc-cha-n', 736, 810, 'Channel', '📣', NOTE_VIOLET, '', 'pc-cha'),
 
     divider('pc-vdiv', 1400, 160, 1400, 1160, 'rgba(139,92,246,0.25)'),
-    board('pc-b1', 1460, 160, 'Roadmap', '#8B5CF6'),
-    board('pc-b2', 1460, 450, 'Research', '#22D3EE'),
-    board('pc-b3', 1460, 740, 'Competitors', '#F97316'),
+    board('pc-b1', 1460, 160, 'Roadmap', HEX.violet),
+    board('pc-b2', 1460, 450, 'Research', HEX.cyan),
+    board('pc-b3', 1460, 740, 'Competitors', HEX.dusk),
   ] as CanvasElement[],
   edges: [
     edge('pc-e1', 'pc-prob', 'pc-sol', 'rose'),
@@ -204,10 +205,10 @@ const brandAssets: TemplateDefinition = {
     { ...shape('ba-sw2', 196, 300, 100, 100, 'circle', '', swatchStyle('linear-gradient(135deg, #0B1B2B 0%, #123A5A 100%)')), containerId: 'ba-frame' },
     { ...shape('ba-sw3', 316, 300, 100, 100, 'circle', '', swatchStyle('linear-gradient(135deg, #2B0F2A 0%, #3B1842 100%)')), containerId: 'ba-frame' },
     note('ba-voice', 460, 300, 'Voice & Tone', '🗣️', NOTE_VIOLET, 'Three adjectives. Three anti-adjectives.', 'ba-frame'),
-    board('ba-lib', 770, 300, 'Asset Library', '#8B5CF6', 'ba-frame'),
+    board('ba-lib', 770, 300, 'Asset Library', HEX.violet, 'ba-frame'),
     { ...storyboard('ba-logo1', 76, 660, 320, 250), containerId: 'ba-frame' },
     { ...storyboard('ba-logo2', 436, 660, 320, 250), containerId: 'ba-frame' },
-    board('ba-type', 796, 660, 'Typography', '#22D3EE', 'ba-frame'),
+    board('ba-type', 796, 660, 'Typography', HEX.cyan, 'ba-frame'),
   ] as CanvasElement[],
   edges: [],
 };

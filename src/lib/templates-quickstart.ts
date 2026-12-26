@@ -13,6 +13,7 @@ import type {
   ElementStyle,
 } from '@/types/canvas-elements';
 import type { TemplateDefinition } from './templates';
+import { HEX } from './hexagon-gradients';
 
 // ─── Quickstart templates (design-system generation) ─────────────────────────
 //
@@ -319,8 +320,8 @@ const intentionCore: TemplateDefinition = {
     doc('qic-d2', 1000, 410, 'References', 'qic-evidence'),
     doc('qic-d3', 1000, 570, 'Prior Art', 'qic-evidence'),
     divider('qic-vdiv', 1290, 160, 1290, 720, 'rgba(139,92,246,0.25)'),
-    board('qic-b1', 1360, 160, 'Research', '#8B5CF6'),
-    board('qic-b2', 1360, 450, 'Inspiration', '#EC4899'),
+    board('qic-b1', 1360, 160, 'Research', HEX.violet),
+    board('qic-b2', 1360, 450, 'Inspiration', HEX.pink),
     // Multilayer: pre-seeded interiors behind the hexagons
     ...researchInterior('qici-r', 'qic-b1-child'),
     ...inspirationInterior('qici-i', 'qic-b2-child'),
@@ -352,22 +353,22 @@ const meaningArchitecture: TemplateDefinition = {
     container('qma-world', 550, 160, 660, 400, 'World', 'emerald'),
     ...zoneHeader('qma-wh', 550, 160, 660, 'World', 'linear-gradient(90deg, #34D399, #22D3EE)', 'rgba(52,211,153,0.35)',
       'Environment, tools, demographics, and situations shaping the experience.', 'qma-world'),
-    board('qma-wb1', 586, 300, 'Inspiration', '#EC4899', 'qma-world'),
-    board('qma-wb2', 788, 300, 'Context', '#22D3EE', 'qma-world'),
-    board('qma-wb3', 990, 300, 'Environment', '#34D399', 'qma-world'),
+    board('qma-wb1', 586, 300, 'Inspiration', HEX.pink, 'qma-world'),
+    board('qma-wb2', 788, 300, 'Context', HEX.cyan, 'qma-world'),
+    board('qma-wb3', 990, 300, 'Environment', HEX.emerald, 'qma-world'),
 
     container('qma-story', 550, 620, 660, 400, 'Story', 'ocean'),
     ...zoneHeader('qma-sh', 550, 620, 660, 'Story', 'linear-gradient(90deg, #22D3EE, #A78BFA)', 'rgba(34,211,238,0.35)',
       'Narrative beats, references, and the arc participants move through.', 'qma-story'),
-    board('qma-sb1', 586, 760, 'Storyboard', '#8B5CF6', 'qma-story'),
-    board('qma-sb2', 788, 760, 'Moodboard', '#60A5FA', 'qma-story'),
-    board('qma-sb3', 990, 760, 'Research', '#6D28D9', 'qma-story'),
+    board('qma-sb1', 586, 760, 'Storyboard', HEX.violet, 'qma-story'),
+    board('qma-sb2', 788, 760, 'Moodboard', HEX.blue, 'qma-story'),
+    board('qma-sb3', 990, 760, 'Research', HEX.plum, 'qma-story'),
 
     container('qma-magic', 550, 1080, 460, 400, 'Magic', 'violet'),
     ...zoneHeader('qma-mh', 550, 1080, 460, 'Magic', 'linear-gradient(90deg, #C084FC, #F472B6)', 'rgba(192,132,252,0.35)',
       'The mechanism for transformation.', 'qma-magic'),
-    board('qma-mb1', 586, 1220, 'Mechanics', '#A78BFA', 'qma-magic'),
-    board('qma-mb2', 788, 1220, 'Rituals', '#F472B6', 'qma-magic'),
+    board('qma-mb1', 586, 1220, 'Mechanics', HEX.electric, 'qma-magic'),
+    board('qma-mb2', 788, 1220, 'Rituals', HEX.magenta, 'qma-magic'),
     // Multilayer: pre-seeded interiors behind key hexagons
     ...inspirationInterior('qmai-insp', 'qma-wb1-child'),
     ...qmaStoryboardInt.elements,
@@ -432,9 +433,9 @@ const personaEngine: TemplateDefinition = {
     note('qpe-z4n', 736, 970, 'Context Note', '🌍', NOTE_VIOLET, 'Where, when, and with what constraints?', 'qpe-z4'),
 
     divider('qpe-vdiv', 1400, 320, 1400, 1320, 'rgba(96,165,250,0.25)'),
-    board('qpe-p1', 1460, 320, 'Persona A', '#F472B6'),
-    board('qpe-p2', 1460, 610, 'Persona B', '#8B5CF6'),
-    board('qpe-p3', 1460, 900, 'Persona C', '#22D3EE'),
+    board('qpe-p1', 1460, 320, 'Persona A', HEX.magenta),
+    board('qpe-p2', 1460, 610, 'Persona B', HEX.violet),
+    board('qpe-p3', 1460, 900, 'Persona C', HEX.cyan),
     // Multilayer: each persona hexagon opens onto a ready persona sheet
     ...personaInterior('qpei-a', 'qpe-p1-child', 'Persona A'),
     ...personaInterior('qpei-b', 'qpe-p2-child', 'Persona B'),
