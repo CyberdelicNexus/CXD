@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 
-export const XSPEC_VERSION = '0.1' as const;
+export const XSPEC_VERSION = '0.2' as const;
 
 const text = z.string();
 const level = z.number().min(0).max(100);
@@ -54,7 +54,18 @@ export const xspecSchema = z.object({
     tables: z.array(z.object({ sourceId: z.string(), board: z.string().nullable(), rows: z.array(z.array(z.string())) })),
     relations: z.array(z.object({ sourceId: z.string(), from: z.string(), to: z.string(), label: z.string().nullable() })),
   }),
-  assets: z.array(z.object({ sourceId: z.string(), kind: z.enum(['image', 'file', 'link']), url: z.url(), label: z.string() })),
+  assets: z.array(z.object({
+    sourceId: z.string(), kind: z.enum(['image', 'file', 'link']),
+    /** null when the picture is stored inside the project itself. */
+    url: z.url().nullable(),
+    /** The storyboard caption or description, when there is one. */
+    label: z.string(),
+    /** Where it sits, outermost first: boards, then the box it is in. */
+    location: z.array(z.string()),
+    /** The stage named by that location, when it names exactly one. */
+    stage: z.string().nullable(),
+    storyboard: z.boolean(),
+  })),
   tasks: z.array(z.object({
     sourceId: z.string(), title: z.string(), description: text, status: z.string(), dependsOn: z.array(z.string()),
   })),

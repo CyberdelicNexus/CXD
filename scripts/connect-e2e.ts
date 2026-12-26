@@ -10,6 +10,8 @@ import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import { createServer } from 'http';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { Document, Packer, Paragraph } from 'docx';
+import sharp from 'sharp';
 import { buildMurmurationProject } from '../src/lib/connect/examples/murmuration';
 
 const DB_PORT = 54399, APP_PORT = 3199;
@@ -26,7 +28,43 @@ const check = (ok: unknown, label: string) => { console.log(`  ${ok ? '✓' : '�
 
 // ── Stand-in for Supabase ──
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const ANA = id(1), BEN = id(2), MINE = id(11), SECOND = id(12), SHARED = id(13), PRIVATE = id(14), HUGE = id(15);
+const ANA = id(1), BEN = id(2), MINE = id(11), SECOND = id(12), SHARED = id(13), PRIVATE = id(14), HUGE = id(15), VISUAL = id(16);
+const UPLOADS = `http://127.0.0.1:${DB_PORT}/storage/v1/object/public/canvas-uploads`;
+const files: Record<string, Buffer> = {};
+/** A one-page PDF saying `text`. */
+function pdf(text: string): Buffer {
+  const stream = `BT /F1 24 Tf 40 100 Td (${text}) Tj ET`;
+  const parts = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    `<</Length ${stream.length}>>stream\n${stream}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+  let out = '%PDF-1.4\n';
+  const offsets = parts.map((p, i) => { const o = out.length; out += `${i + 1} 0 obj${p}endobj\n`; return o; });
+  const xref = out.length;
+  out += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(out, 'latin1');
+}
+async function makeFiles() {
+  const red = { create: { width: 2400, height: 1200, channels: 3 as const, background: '#ff0000' } };
+  // Left half red, right half blue, so a crop can be checked by colour.
+  files['frame.png'] = await sharp(red).composite([{ input: { create: { width: 1200, height: 1200, channels: 3, background: '#0000ff' } }, left: 1200, top: 0 }]).png().toBuffer();
+  files['fake.png'] = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  files['notes.docx'] = await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('The sky exhales in violet')] }] }));
+  files['brief.pdf'] = pdf('Slow gold light');
+  files['long.txt'] = Buffer.from('word '.repeat(20_000));
+  const box = { x: 0, y: 0, width: 9, height: 9, zIndex: 1, boardId: 'b' };
+  const image = (i: string, src: string, more: Row = {}) => ({ ...box, id: i, type: 'image', src, ...more });
+  const file = (i: string, name: string) => ({ ...box, id: i, type: 'link', linkMode: 'file', url: `${UPLOADS}/${name}`, fileName: name });
+  db.cxd_projects.push(project(VISUAL, ANA, 'Visual', { ...(buildMurmurationProject(VISUAL, ANA) as unknown as Row), canvasLayout: { edges: [], elements: [
+    { ...box, boardId: null, id: 'hex', type: 'board', childBoardId: 'b', title: 'Peak storyboard' },
+    image('frame', `${UPLOADS}/frame.png`, { storyboard: true, description: 'Hands dissolve into light' }),
+    image('cropped', `${UPLOADS}/frame.png`, { imageEdits: { crop: { x: 50, y: 0, width: 50, height: 100 } } }),
+    image('inline', `data:image/png;base64,${(await sharp({ create: { width: 20, height: 20, channels: 3, background: '#00ff00' } }).png().toBuffer()).toString('base64')}`),
+    image('fake', `${UPLOADS}/fake.png`), image('gone', `${UPLOADS}/gone.png`),
+    image('trap', `http://127.0.0.1:${DB_PORT}/trap/internal.png`),
+    image('climb', `${UPLOADS}/../../../../../trap/up.png`), image('climb2', `${UPLOADS}/..%2f..%2ftrap.png`), image('bounce', `${UPLOADS}/bounce.png`),
+    file('docx', 'notes.docx'), file('pdf', 'brief.pdf'), file('long', 'long.txt'),
+  ] } }));
+}
 type Row = Record<string, any>;
 const project = (pid: string, owner: string, name: string, data: Row): Row =>
   ({ id: pid, owner_id: owner, name, project_data: data, updated_at: `2026-12-${pid.slice(-2)}T00:00:00Z` });
@@ -46,7 +84,7 @@ const db: Record<string, Row[]> = {
   subscriptions: [{ user_id: ANA, plan_id: 'pro' }, { user_id: BEN, plan_id: 'pro' }],
   connect_tokens: [],
 };
-const seen = { projectWrites: 0, bodies: [] as string[] };
+const seen = { traps: 0, projectWrites: 0, bodies: [] as string[] };
 const value = (raw: string) => (raw === 'null' ? null : raw);
 function matches(row: Row, column: string, filter: string): boolean {
   const [, op, raw] = /^(\w+)\.([\s\S]*)$/.exec(filter)!;
@@ -68,6 +106,13 @@ const supabase = createServer((req, res) => {
       res.end(JSON.stringify(body));
     };
     if (req.method === 'OPTIONS') return send(200, null);
+    if (url.pathname.includes('trap')) { seen.traps++; return send(200, 'trap'); }
+    if (url.pathname.endsWith('/bounce.png')) { res.writeHead(302, { Location: `http://127.0.0.1:${DB_PORT}/trap/redirect.png` }); return res.end(); }
+    if (url.pathname.startsWith('/storage/v1/object/public/canvas-uploads/')) {
+      const found = files[url.pathname.split('/').pop()!];
+      if (!found) return send(400, { message: 'Object not found' });
+      res.writeHead(200); return res.end(found);
+    }
     if (url.pathname === '/auth/v1/user') {
       const user = users[(req.headers.authorization ?? '').split('.')[1] ? JSON.parse(Buffer.from(req.headers.authorization!.split('.')[1], 'base64url').toString()).sub : ''];
       return user ? send(200, user) : send(401, { message: 'no session' });
@@ -131,6 +176,7 @@ function startApp(access: string) {
 }
 
 async function main() {
+  await makeFiles();
   await new Promise<void>((r) => supabase.listen(DB_PORT, '127.0.0.1', r));
 
   console.log('Switched off');
@@ -183,9 +229,9 @@ async function main() {
     console.log('Reading, with a real MCP client');
     const ana = await connect(token);
     const tools = (await ana.listTools()).tools;
-    check(tools.map((t) => t.name).sort().join() === 'get_design,get_project_overview,list_projects' && tools.every((t) => t.annotations?.readOnlyHint), 'three tools, all marked read-only');
+    check(tools.map((t) => t.name).sort().join() === 'get_design,get_project_overview,list_projects,read_document,view_images' && tools.every((t) => t.annotations?.readOnlyHint), 'five tools, all marked read-only');
     const names = (await tool(ana, 'list_projects')).json.projects.map((p: Row) => p.name).sort().join();
-    check(names === 'Huge,Murmuration,Second,Shared with Ana', `lists own and shared projects only (${names})`);
+    check(names === 'Huge,Murmuration,Second,Shared with Ana,Visual', `lists own and shared projects only (${names})`);
     const overview = (await tool(ana, 'get_project_overview', { project_id: MINE })).json;
     check(overview.stages.length === 5 && overview.totalMinutes === 8 && overview.limits.exitAlwaysReachable, 'overview shows five stages, eight minutes and the safety limits');
     const stages = (await tool(ana, 'get_design', { project_id: MINE, part: 'stages' })).json;
@@ -194,6 +240,31 @@ async function main() {
     let start: number | null = 0, pages = 0; const items: string[] = [];
     while (start !== null) { const r: any = (await tool(ana, 'get_design', { project_id: HUGE, part: 'canvas', start })).json; items.push(...r.items.map((i: Row) => i.label)); start = r.next; pages++; }
     check(pages > 1 && items.length === 400 && new Set(items).size === 400, `a large canvas arrives in ${pages} pages, nothing lost or repeated`);
+
+    console.log('Pictures and documents');
+    const counted = (await tool(ana, 'get_project_overview', { project_id: VISUAL })).json.contains;
+    check(counted.images === 9 && counted.documents === 3, 'the overview counts pictures and documents');
+    const listedAssets = (await tool(ana, 'get_design', { project_id: VISUAL, part: 'assets' })).json.items;
+    const frame = listedAssets.find((a: Row) => a.sourceId === 'frame');
+    check(frame.stage === 'Peak' && frame.storyboard && frame.label === 'Hands dissolve into light' && !JSON.stringify(listedAssets).includes('base64'), 'a storyboard frame is listed with its caption and stage');
+    const look = async (...ids: string[]) => (await ana.callTool({ name: 'view_images', arguments: { project_id: VISUAL, image_ids: ids } })) as Row;
+    const pixel = async (part: Row) => Array.from(await sharp(Buffer.from(part.data, 'base64')).resize(1, 1).raw().toBuffer()).map((v) => (v > 200 ? 1 : v < 60 ? 0 : 9)).join('');
+    const three = (await look('frame', 'cropped', 'inline')).content;
+    const pictures = three.filter((c: Row) => c.type === 'image');
+    const size = await sharp(Buffer.from(pictures[0].data, 'base64')).metadata();
+    check(pictures.length === 3 && size.width === 1200 && size.height === 600 && size.format === 'webp', 'pictures arrive, sized for an agent');
+    check(await pixel(pictures[1]) === '001', "a cropped picture shows the creator's crop");
+    check(await pixel(pictures[2]) === '010', 'a picture stored inside the project is shown too');
+    const mixed = (await look('frame', 'gone', 'fake')).content;
+    check(mixed.filter((c: Row) => c.type === 'image').length === 1 && mixed.filter((c: Row) => /problem/.test(c.text ?? '')).length === 2, 'a missing or false picture is explained and does not hide the others');
+    const outside = (await look('trap', 'climb', 'climb2', 'bounce')).content;
+    check(outside.length === 4 && outside.every((c: Row) => c.type === 'text' && /problem/.test(c.text)) && seen.traps === 0, 'the server never opens an address outside its own uploads');
+    const read = async (document_id: string, start = 0) => tool(ana, 'read_document', { project_id: VISUAL, document_id, start });
+    check((await read('docx')).json?.text === 'The sky exhales in violet', 'a Word document can be read');
+    check((await read('pdf')).json?.text.includes('Slow gold light'), 'a PDF can be read');
+    const first = (await read('long')).json, rest = (await read('long', first.next)).json;
+    check(first.next && rest.next === null && first.text.length + rest.text.length === first.totalCharacters, 'a long document arrives in pages');
+    check((await read('frame')).error && (await tool(ana, 'read_document', { project_id: PRIVATE, document_id: 'docx' })).error, 'only documents in projects open to the key');
 
     console.log('Keeping people out');
     const denied = await tool(ana, 'get_design', { project_id: PRIVATE, part: 'canvas' });
