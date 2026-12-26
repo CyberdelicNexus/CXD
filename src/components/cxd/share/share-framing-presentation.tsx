@@ -15,7 +15,7 @@ import {
 } from '@/types/cxd-schema';
 import type { EngagementLevelCode, StagePresenceTypeCode } from '@/types/cxd-schema';
 import type { HypercubeFaceTag } from '@/types/canvas-elements';
-import { HYPERCUBE_FACE_TAGS } from '@/types/canvas-elements';
+import { HYPERCUBE_FACE_COLORS, HYPERCUBE_FACE_TAGS } from '@/types/canvas-elements';
 import dynamic from 'next/dynamic';
 
 // Lazy-load Hypercube3D to avoid SSR issues with Three.js
@@ -90,18 +90,6 @@ const tooltipStyle = {
   borderWidth: 1,
   textStyle: { color: CHART_TEXT_COLOR, fontFamily: CHART_FONT_FAMILY, fontSize: 12 },
   extraCssText: 'backdrop-filter:blur(12px);border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,0.4);',
-};
-
-/* ── hypercube face colors ──────────────────────────────────────── */
-
-const HYPERCUBE_FACE_COLORS: Record<HypercubeFaceTag, string> = {
-  'Reality Planes': '#8B5CF6',
-  'Sensory Domains': '#EC4899',
-  'Presence Types': '#06B6D4',
-  'State Mapping': '#F59E0B',
-  'Trait Mapping': '#10B981',
-  'Meaning Architecture': '#6366F1',
-  'Core': '#F97316',
 };
 
 /* ── sensory/presence metadata (wizard-matching) ─────────────── */

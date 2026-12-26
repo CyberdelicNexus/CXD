@@ -28,6 +28,10 @@ const INTENSITY_CONFIG = {
   // Completion scoring: base score given for any content
   BASE_COMPLETION: 0.3,        // Starting completion for any text (prevents binary 0)
 
+  // Share of a face's remaining gap that tagged canvas work can close. Below 1
+  // so tagging alone never reads as finished while its Framing is blank.
+  TAGGED_WORK_WEIGHT: 0.5,
+
   // Coherence scoring: base score given for existence
   BASE_COHERENCE: 0.5,         // Starting coherence when face has structure (prevents binary 0)
 } as const;
@@ -90,6 +94,23 @@ function calculateCoherenceFromTagged(taggedCount: number): number {
   return Math.min(INTENSITY_CONFIG.BASE_COHERENCE + ratio * (1 - INTENSITY_CONFIG.BASE_COHERENCE), 1.0);
 }
 
+/**
+ * A new project ships with slider and plane defaults. Left exactly as they came
+ * they are not design decisions, so they must not score as completed work.
+ */
+const DEFAULT_SENSORY = { visual: 50, auditory: 50, olfactory: 0, gustatory: 0, haptic: 0 };
+const DEFAULT_PRESENCE = { mental: 50, emotional: 50, social: 50, embodied: 50, environmental: 50, active: 50 };
+
+function matchesDefaults(values: Record<string, any>, defaults: Record<string, number>): boolean {
+  return Object.entries(defaults).every(([key, value]) => (values[key] ?? 0) === value);
+}
+
+/** Tagged work closes part of the gap Framing leaves open. It never lowers a score. */
+function withTaggedWork(framing: number, taggedCount: number): number {
+  const work = Math.min(taggedCount / INTENSITY_CONFIG.TARGET_TAGGED_ELEMENTS, 1);
+  return framing + (1 - framing) * work * INTENSITY_CONFIG.TAGGED_WORK_WEIGHT;
+}
+
 // ─── Phase Detection ────────────────────────────────────────────────────────
 
 /**
@@ -115,145 +136,127 @@ export function detectProjectPhase(intensities: Record<string, FaceIntensity>): 
   }
 }
 
+/**
+ * The one place a face is scored. The cube, the insights panel and the AI
+ * context all read this, so they can never disagree about how developed a face is.
+ *
+ * completion = what Framing says, plus credit for canvas work tagged to the face.
+ */
 export function calculateFaceIntensities(project: CXDProject, elements: CanvasElement[]): Record<string, FaceIntensity> {
-  const intensities: Record<string, FaceIntensity> = {};
+  const count = Object.fromEntries(
+    Object.entries(SECTION_TO_TAG).map(([faceId, tag]) => [faceId, getTaggedElementsForFace(elements, tag).length])
+  );
+  const score = (
+    faceId: string,
+    framing: number,
+    coherence: number,
+    framedState: FaceIntensity['state']
+  ): FaceIntensity => ({
+    completion: withTaggedWork(framing, count[faceId]),
+    coherence,
+    elementCount: count[faceId],
+    // Tagged work with blank Framing has started, but nothing defines it yet.
+    state: framing > 0 ? framedState : count[faceId] > 0 ? 'emerging' : 'undeveloped',
+  });
 
   // Reality Planes
-  const planes = project.realityPlanesV2 || [];
-  const activePlanes = planes.filter((p: any) => p.enabled);
-  const wellDefinedPlanes = activePlanes.filter((p: any) => p.interfaceModality && p.interfaceModality.trim().length > 0);
-  intensities.realityPlanes = {
-    completion: activePlanes.length / 7,
-    coherence: activePlanes.length > 0 ? wellDefinedPlanes.length / activePlanes.length : 0.5,
-    elementCount: getTaggedElementsForFace(elements, 'Reality Planes').length,
-    state: activePlanes.length === 0 ? 'undeveloped' : activePlanes.length < 3 ? 'emerging' : wellDefinedPlanes.length / activePlanes.length > 0.7 ? 'coherent' : 'active'
-  };
+  const activePlanes = (project.realityPlanesV2 || []).filter((p: any) => p.enabled);
+  const definedPlanes = activePlanes.filter((p: any) => p.interfaceModality && p.interfaceModality.trim().length > 0);
+  const planesUntouched = activePlanes.length === 1 && activePlanes[0].code === 'PR' && definedPlanes.length === 0;
+  const planeCoherence = activePlanes.length > 0 ? definedPlanes.length / activePlanes.length : INTENSITY_CONFIG.BASE_COHERENCE;
 
   // Sensory Domains
   const domains = project.sensoryDomains || {};
-  const domainValues = Object.values(domains);
-  const activeDomainCount = domainValues.filter((v: any) => v > 0).length;
-  const avgDomainValue = domainValues.reduce((sum: number, v: any) => sum + v, 0) / domainValues.length;
-
-  // Calculate coherence using coefficient of variation (CV = stdDev / mean)
-  // Lower CV = more balanced = higher coherence
-  let sensoryCoherence = INTENSITY_CONFIG.BASE_COHERENCE;
-  if (avgDomainValue > 0) {
-    const variance = domainValues.reduce((sum: number, v: any) => sum + Math.pow(v - avgDomainValue, 2), 0) / domainValues.length;
-    const stdDev = Math.sqrt(variance);
-    const coefficientOfVariation = stdDev / avgDomainValue;
-    // CV of 0 = perfect balance (coherence 1.0), CV of 1+ = high variance (coherence approaches 0)
-    sensoryCoherence = 1 - Math.min(coefficientOfVariation, 1);
+  const domainValues = Object.values(domains) as number[];
+  const activeDomainCount = matchesDefaults(domains, DEFAULT_SENSORY) ? 0 : domainValues.filter((v) => v > 0).length;
+  const avgDomain = domainValues.length > 0 ? domainValues.reduce((sum, v) => sum + v, 0) / domainValues.length : 0;
+  // Coherence from the coefficient of variation: an even balance reads as 1.
+  let sensoryCoherence: number = INTENSITY_CONFIG.BASE_COHERENCE;
+  if (avgDomain > 0) {
+    const variance = domainValues.reduce((sum, v) => sum + Math.pow(v - avgDomain, 2), 0) / domainValues.length;
+    sensoryCoherence = 1 - Math.min(Math.sqrt(variance) / avgDomain, 1);
   }
 
-  intensities.sensoryDomains = {
-    completion: activeDomainCount / 5,
-    coherence: sensoryCoherence,
-    elementCount: getTaggedElementsForFace(elements, 'Sensory Domains').length,
-    state: activeDomainCount === 0 ? 'undeveloped' : activeDomainCount < 3 ? 'emerging' : avgDomainValue > 70 ? 'active' : 'coherent'
-  };
-
   // Presence Types
-  const presenceTypes = project.presenceTypes || {};
-  const presenceValues = Object.values(presenceTypes).filter((v: any) => v > 0);
-  const maxPresence = presenceValues.length > 0 ? Math.max(...presenceValues) : 0;
-  const avgPresence = presenceValues.length > 0 ? presenceValues.reduce((sum: number, v: any) => sum + v, 0) / presenceValues.length : 0;
-  intensities.presence = {
-    completion: presenceValues.length / 6,
-    coherence: maxPresence > 0 ? avgPresence / maxPresence : 0.5,
-    elementCount: getTaggedElementsForFace(elements, 'Presence Types').length,
-    state: presenceValues.length === 0 ? 'undeveloped' : presenceValues.length < 3 ? 'emerging' : presenceValues.length > 4 ? 'coherent' : 'active'
-  };
+  const presence = project.presenceTypes || {};
+  const presenceValues = matchesDefaults(presence, DEFAULT_PRESENCE)
+    ? []
+    : (Object.values(presence) as number[]).filter((v) => v > 0);
+  const avgPresence = presenceValues.length > 0 ? presenceValues.reduce((sum, v) => sum + v, 0) / presenceValues.length : 0;
 
-  // State Mapping
-  const states = project.stateMapping || {};
-  const stateValues = Object.values(states);
-  const totalStateWords = stateValues.reduce((sum: number, v: any) => sum + countWords(v), 0);
-  const stateTaggedCount = getTaggedElementsForFace(elements, 'State Mapping').length;
-  intensities.stateMapping = {
-    completion: calculateCompletionFromWords(totalStateWords, INTENSITY_CONFIG.TARGET_STATE_WORDS),
-    coherence: calculateCoherenceFromTagged(stateTaggedCount),
-    elementCount: stateTaggedCount,
-    state: totalStateWords === 0 ? 'undeveloped' : stateTaggedCount === 0 ? 'emerging' : 'coherent'
-  };
-
-  // Trait Mapping
-  const traits = project.traitMapping || {};
-  const traitValues = Object.values(traits);
-  const totalTraitWords = traitValues.reduce((sum: number, v: any) => sum + countWords(v), 0);
-  const traitTaggedCount = getTaggedElementsForFace(elements, 'Trait Mapping').length;
-  intensities.traitMapping = {
-    completion: calculateCompletionFromWords(totalTraitWords, INTENSITY_CONFIG.TARGET_TRAIT_WORDS),
-    coherence: calculateCoherenceFromTagged(traitTaggedCount),
-    elementCount: traitTaggedCount,
-    state: totalTraitWords === 0 ? 'undeveloped' : traitTaggedCount === 0 ? 'emerging' : 'coherent'
-  };
-
-  // Meaning Architecture
+  // Text faces
+  const wordsIn = (fields: Record<string, any> | undefined) =>
+    Object.values(fields || {}).reduce((sum: number, v: any) => sum + countWords(v), 0);
+  const stateWords = wordsIn(project.stateMapping);
+  const traitWords = wordsIn(project.traitMapping);
   const meaning = project.contextAndMeaning || {};
-  const totalMeaningWords = countWords(meaning.world) + countWords(meaning.story) + countWords(meaning.magic);
-  const meaningTaggedCount = getTaggedElementsForFace(elements, 'Meaning Architecture').length;
-  const hasAnyMeaning = totalMeaningWords > 0;
-  intensities.contextAndMeaning = {
-    completion: calculateCompletionFromWords(totalMeaningWords, INTENSITY_CONFIG.TARGET_MEANING_WORDS),
-    coherence: calculateCoherenceFromTagged(meaningTaggedCount),
-    elementCount: meaningTaggedCount,
-    state: !hasAnyMeaning ? 'undeveloped' : totalMeaningWords < 30 ? 'emerging' : meaningTaggedCount > 2 ? 'coherent' : 'active'
-  };
+  const meaningWords = countWords(meaning.world) + countWords(meaning.story) + countWords(meaning.magic);
 
-  return intensities;
+  return {
+    realityPlanes: score(
+      'realityPlanes',
+      planesUntouched ? 0 : activePlanes.length / 7,
+      planeCoherence,
+      activePlanes.length < 3 ? 'emerging' : planeCoherence > 0.7 ? 'coherent' : 'active'
+    ),
+    sensoryDomains: score(
+      'sensoryDomains',
+      activeDomainCount / 5,
+      sensoryCoherence,
+      activeDomainCount < 3 ? 'emerging' : avgDomain > 70 ? 'active' : 'coherent'
+    ),
+    presence: score(
+      'presence',
+      presenceValues.length / 6,
+      presenceValues.length > 0 ? avgPresence / Math.max(...presenceValues) : INTENSITY_CONFIG.BASE_COHERENCE,
+      presenceValues.length < 3 ? 'emerging' : presenceValues.length > 4 ? 'coherent' : 'active'
+    ),
+    stateMapping: score(
+      'stateMapping',
+      calculateCompletionFromWords(stateWords, INTENSITY_CONFIG.TARGET_STATE_WORDS),
+      calculateCoherenceFromTagged(count.stateMapping),
+      count.stateMapping === 0 ? 'emerging' : 'coherent'
+    ),
+    traitMapping: score(
+      'traitMapping',
+      calculateCompletionFromWords(traitWords, INTENSITY_CONFIG.TARGET_TRAIT_WORDS),
+      calculateCoherenceFromTagged(count.traitMapping),
+      count.traitMapping === 0 ? 'emerging' : 'coherent'
+    ),
+    contextAndMeaning: score(
+      'contextAndMeaning',
+      calculateCompletionFromWords(meaningWords, INTENSITY_CONFIG.TARGET_MEANING_WORDS),
+      calculateCoherenceFromTagged(count.contextAndMeaning),
+      meaningWords < 30 ? 'emerging' : count.contextAndMeaning > 2 ? 'coherent' : 'active'
+    ),
+  };
 }
 
 /**
  * Layer 1: Generate enriched diagnostics with phase awareness and structured context.
- *
- * @param previousDiagnostics - Previous diagnostics for cooldown/deduplication (optional)
  */
 export function generateDiagnostics(
   project: CXDProject,
-  elements: CanvasElement[],
-  previousDiagnostics?: EnrichedDiagnostic[]
+  elements: CanvasElement[]
 ): EnrichedDiagnostic[] {
   const diagnostics: EnrichedDiagnostic[] = [];
   const intensities = calculateFaceIntensities(project, elements);
   const currentPhase = detectProjectPhase(intensities);
-  let diagnosticId = 0;
 
   // Helper: Create enriched diagnostic with structured context
   const createEnrichedDiagnostic = (
     baseDiagnostic: Omit<Diagnostic, 'id' | 'timestamp'>,
     chatContext: EnrichedDiagnostic['chatContext']
   ): EnrichedDiagnostic => {
-    const diagnostic: EnrichedDiagnostic = {
-      id: `diag-${diagnosticId++}`,
+    return {
+      // Derived from the content so a dismissed or read card stays that card
+      // when other insights come and go.
+      id: `${baseDiagnostic.category}:${baseDiagnostic.message}`,
       timestamp: Date.now(),
       phase: currentPhase,
       chatContext,
       ...baseDiagnostic,
     };
-
-    // Add cooldown hash for deduplication (24-hour cooldown)
-    const hashKey = `${diagnostic.category}-${diagnostic.message.slice(0, 30)}`;
-    const cooldownMs = 24 * 60 * 60 * 1000; // 24 hours
-
-    // Check if this diagnostic was recently shown
-    const recentDuplicate = previousDiagnostics?.find(
-      (prev) => prev.cooldown?.hashKey === hashKey
-    );
-    if (recentDuplicate && recentDuplicate.cooldown) {
-      const now = Date.now();
-      if (now < recentDuplicate.cooldown.nextShowTime) {
-        // Skip this diagnostic (still in cooldown)
-        return null as any; // Will be filtered out
-      }
-    }
-
-    diagnostic.cooldown = {
-      hashKey,
-      nextShowTime: Date.now() + cooldownMs,
-    };
-
-    return diagnostic;
   };
 
   // BALANCE DIAGNOSTICS
@@ -291,7 +294,7 @@ export function generateDiagnostics(
           relatedFaceIds: [dominantFace.key, ...weakFaces],
         }
       );
-      if (enriched) diagnostics.push(enriched);
+      diagnostics.push(enriched);
     }
   }
 
@@ -322,7 +325,7 @@ export function generateDiagnostics(
           relatedFaceIds: ['sensoryDomains', 'presence'],
         }
       );
-      if (enriched) diagnostics.push(enriched);
+      diagnostics.push(enriched);
     }
   }
 
@@ -351,7 +354,7 @@ export function generateDiagnostics(
           relatedFaceIds: [faceId],
         }
       );
-      if (enriched) diagnostics.push(enriched);
+      diagnostics.push(enriched);
     }
   });
 
@@ -380,7 +383,7 @@ export function generateDiagnostics(
           relatedFaceIds: ['contextAndMeaning'],
         }
       );
-      if (enriched) diagnostics.push(enriched);
+      diagnostics.push(enriched);
     }
   }
 
@@ -411,7 +414,7 @@ export function generateDiagnostics(
         relatedFaceIds: ['stateMapping', 'traitMapping'],
       }
     );
-    if (enriched) diagnostics.push(enriched);
+    diagnostics.push(enriched);
   }
 
   // Traits without states
@@ -438,7 +441,7 @@ export function generateDiagnostics(
         relatedFaceIds: ['stateMapping', 'traitMapping'],
       }
     );
-    if (enriched) diagnostics.push(enriched);
+    diagnostics.push(enriched);
   }
 
   // Reality planes without sensory
@@ -467,7 +470,7 @@ export function generateDiagnostics(
         relatedFaceIds: ['realityPlanes', 'sensoryDomains'],
       }
     );
-    if (enriched) diagnostics.push(enriched);
+    diagnostics.push(enriched);
   }
 
   // RISK DIAGNOSTICS
@@ -495,7 +498,7 @@ export function generateDiagnostics(
         relatedFaceIds: ['sensoryDomains', 'contextAndMeaning'],
       }
     );
-    if (enriched) diagnostics.push(enriched);
+    diagnostics.push(enriched);
   }
 
   // Overloaded reality planes
@@ -523,7 +526,7 @@ export function generateDiagnostics(
         relatedFaceIds: ['realityPlanes'],
       }
     );
-    if (enriched) diagnostics.push(enriched);
+    diagnostics.push(enriched);
   }
 
   // Low presence with high engagement
@@ -552,7 +555,7 @@ export function generateDiagnostics(
           relatedFaceIds: ['presence', 'stateMapping', 'traitMapping'],
         }
       );
-      if (enriched) diagnostics.push(enriched);
+      diagnostics.push(enriched);
     }
   }
 
@@ -581,7 +584,7 @@ export function generateDiagnostics(
         relatedFaceIds: Object.keys(intensities),
       }
     );
-    if (enriched) diagnostics.push(enriched);
+    diagnostics.push(enriched);
   }
 
   // Strong state + trait + meaning = integration opportunity
@@ -609,7 +612,7 @@ export function generateDiagnostics(
         relatedFaceIds: ['stateMapping', 'traitMapping', 'contextAndMeaning'],
       }
     );
-    if (enriched) diagnostics.push(enriched);
+    diagnostics.push(enriched);
   }
 
   // Rich presence definition
@@ -636,7 +639,7 @@ export function generateDiagnostics(
         relatedFaceIds: ['presence'],
       }
     );
-    if (enriched) diagnostics.push(enriched);
+    diagnostics.push(enriched);
   }
 
   // INTEGRATION DIAGNOSTICS
@@ -668,7 +671,7 @@ export function generateDiagnostics(
           relatedFaceIds: Object.keys(intensities),
         }
       );
-      if (enriched) diagnostics.push(enriched);
+      diagnostics.push(enriched);
     }
   }
 
@@ -697,9 +700,8 @@ export function generateDiagnostics(
         relatedFaceIds: coherentFaces.map(([key]) => key),
       }
     );
-    if (enriched) diagnostics.push(enriched);
+    diagnostics.push(enriched);
   }
 
-  // Filter out null diagnostics (cooldown-skipped)
-  return diagnostics.filter(d => d !== null);
+  return diagnostics;
 }

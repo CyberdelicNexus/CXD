@@ -28,6 +28,7 @@ import {
   ShapeType,
   HypercubeFaceTag,
   HYPERCUBE_FACE_TAGS,
+  HYPERCUBE_FACE_COLORS,
   ElementStyle,
 } from "@/types/canvas-elements";
 import * as LucideIcons from "lucide-react";
@@ -170,18 +171,6 @@ const HYPERCUBE_TAG_ICONS: Record<HypercubeFaceTag, React.ComponentType<{ classN
   "Trait Mapping": Heart,
   "Meaning Architecture": Globe,
   "Core": Target,
-};
-
-// Each tag takes its face's colour (the hue of that face on the hypercube and
-// its button in the Map view). Icons stay grey until hovered.
-const HYPERCUBE_TAG_COLORS: Record<HypercubeFaceTag, string> = {
-  "Reality Planes": "hsl(286 70% 70%)",
-  "Sensory Domains": "hsl(45 85% 65%)",
-  "Presence Types": "hsl(195 80% 68%)",
-  "State Mapping": "hsl(160 65% 62%)",
-  "Trait Mapping": "hsl(260 75% 72%)",
-  "Meaning Architecture": "hsl(320 75% 70%)",
-  "Core": "hsl(270 80% 74%)",
 };
 
 const SENSORY_METADATA: Record<string, { icon: React.ReactNode; color: string; colorRaw: string }> = {
@@ -1909,7 +1898,7 @@ export function CanvasElementRenderer({
                     <span
                       key={tag}
                       className="leading-none text-white/45 transition-colors group-hover/tag:[color:var(--tag-c)]"
-                      style={{ "--tag-c": HYPERCUBE_TAG_COLORS[tag] } as React.CSSProperties}
+                      style={{ "--tag-c": HYPERCUBE_FACE_COLORS[tag] } as React.CSSProperties}
                     >{(() => { const I = HYPERCUBE_TAG_ICONS[tag]; return <I className="w-3.5 h-3.5" />; })()}</span>
                   ))}
                   {element.hypercubeTags!.length > 3 && (
@@ -3781,7 +3770,7 @@ function HypercubeTagPicker({
             >
               <span
                 className={isSelected ? "" : "text-white/45 group-hover/row:[color:var(--tag-c)] transition-colors"}
-                style={{ "--tag-c": HYPERCUBE_TAG_COLORS[tag], ...(isSelected ? { color: HYPERCUBE_TAG_COLORS[tag] } : {}) } as React.CSSProperties}
+                style={{ "--tag-c": HYPERCUBE_FACE_COLORS[tag], ...(isSelected ? { color: HYPERCUBE_FACE_COLORS[tag] } : {}) } as React.CSSProperties}
               >{(() => { const I = HYPERCUBE_TAG_ICONS[tag]; return <I className="w-4 h-4" />; })()}</span>
               <span className="flex-1">{tag}</span>
               {isSelected && <span className="text-primary">✓</span>}

@@ -19,6 +19,7 @@ import { cn, extractCenterColor, hexToRgba } from "@/lib/utils";
 import { useCXDStore } from "@/store/cxd-store";
 import { EnrichedDiagnostic, DiagnosticCategory, ProjectPhase } from "@/types/diagnostics";
 import { getFaceDisplayName } from "@/lib/display-utils";
+import { getInsightMeter } from "@/lib/insight-meter";
 import { DesignOverviewCard } from "./design-overview-card";
 import { QuestionChip } from "./question-chip";
 import { AIQuestionGenerator } from "./ai-question-generator";
@@ -68,7 +69,6 @@ interface DiagnosticPanelProps {
   onSendQuestionToChat?: (question: string, diagnostic: EnrichedDiagnostic) => void;
   onGenerateQuestions?: () => Promise<string[]>;
   onGeneratedQuestionClick?: (question: string) => void;
-  onRefresh: () => void;
   isOpen: boolean;
   onToggle: () => void;
 }
@@ -157,73 +157,6 @@ interface CardLifecycleState {
   askedQuestions: Set<string>;
 }
 
-/**
- * Calculate progress for a diagnostic based on its category
- */
-function calculateDiagnosticProgress(diagnostic: EnrichedDiagnostic): {
-  progress: number;
-  label: string;
-} {
-  const data = diagnostic.chatContext?.dataPoints || {};
-
-  switch (diagnostic.category) {
-    case 'balance': {
-      const maxComp = data.maxCompletion as number || 0;
-      const minComp = data.minCompletion as number || 0;
-      const progress = 1 - (maxComp - minComp);
-      return {
-        progress: Math.max(0, Math.min(1, progress)),
-        label: `${Math.round(progress * 100)}% balanced`
-      };
-    }
-    case 'coverage': {
-      const tagged = data.taggedElementCount as number || 0;
-      const target = 3;
-      const progress = tagged / target;
-      return {
-        progress: Math.max(0, Math.min(1, progress)),
-        label: `${tagged}/${target} elements`
-      };
-    }
-    case 'coherence': {
-      const weak = data.weakFaceCompletion as number || 0;
-      const strong = data.strongFaceCompletion as number || 1;
-      const progress = strong > 0 ? Math.min(weak / strong, 1) : 0;
-      return {
-        progress,
-        label: `${Math.round(progress * 100)}% aligned`
-      };
-    }
-    case 'risk': {
-      const meaning = data.meaningCompletion as number || 0;
-      const planes = data.activePlanesCount as number || 1;
-      const progress = meaning / (planes * 0.15);
-      return {
-        progress: Math.max(0, Math.min(1, progress)),
-        label: `${Math.round(progress * 100)}% contained`
-      };
-    }
-    case 'opportunity': {
-      return {
-        progress: 0.5,
-        label: 'Opportunity'
-      };
-    }
-    case 'integration': {
-      const connections = data.crossFaceConnectionCount as number || 0;
-      const faces = data.activeFaceCount as number || 1;
-      const maxConnections = faces * (faces - 1) / 2;
-      const progress = maxConnections > 0 ? connections / maxConnections : 0;
-      return {
-        progress: Math.max(0, Math.min(1, progress)),
-        label: `${Math.round(progress * 100)}% connected`
-      };
-    }
-    default:
-      return { progress: 0, label: '' };
-  }
-}
-
 export function DiagnosticPanelRedesign({
   diagnostics,
   faceCompletions,
@@ -231,7 +164,6 @@ export function DiagnosticPanelRedesign({
   onSendQuestionToChat,
   onGenerateQuestions,
   onGeneratedQuestionClick,
-  onRefresh,
   isOpen,
   onToggle
 }: DiagnosticPanelProps) {
@@ -243,7 +175,6 @@ export function DiagnosticPanelRedesign({
   const scrollbarTrackColor = hexToRgba(centerColor, 0.3);
 
   // State
-  const [lastRefreshTime, setLastRefreshTime] = useState(Date.now());
   const [cardStates, setCardStates] = useState<Map<string, CardLifecycleState>>(new Map());
   const [collapsedCategories, setCollapsedCategories] = useState<Set<DiagnosticCategory>>(new Set());
   const [selectedFaceFilter, setSelectedFaceFilter] = useState<string | null>(null);
@@ -277,12 +208,6 @@ export function DiagnosticPanelRedesign({
     setCardStates(newStates);
     setPrevDiagnosticIds(currentIds);
   }, [diagnostics]);
-
-  // Handle refresh
-  const handleRefresh = useCallback(() => {
-    setLastRefreshTime(Date.now());
-    onRefresh();
-  }, [onRefresh]);
 
   // Group diagnostics by category
   const groupedDiagnostics = useMemo(() => {
@@ -439,8 +364,6 @@ export function DiagnosticPanelRedesign({
           {hasAnyDiagnostics && (
             <DesignOverviewCard
               faceCompletions={faceCompletions}
-              onRefresh={handleRefresh}
-              lastRefreshTime={lastRefreshTime}
             />
           )}
 
@@ -501,7 +424,9 @@ export function DiagnosticPanelRedesign({
                 <CheckCircle2 className="w-6 h-6 text-primary/50" />
               </div>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                Your design is looking cohesive. Keep building!
+                {Object.values(faceCompletions).every((completion) => completion === 0)
+                  ? "Nothing to read yet. Answer a few Framing questions or tag canvas elements and insights will appear here."
+                  : "No gaps or tensions found right now."}
               </p>
             </div>
           )}
@@ -561,7 +486,7 @@ export function DiagnosticPanelRedesign({
                     {items.map(diagnostic => {
                       const severityConfig = SEVERITY_CONFIG[diagnostic.severity];
                       const cardState = cardStates.get(diagnostic.id) || { state: 'seen', askedQuestions: new Set() };
-                      const progress = calculateDiagnosticProgress(diagnostic);
+                      const meter = getInsightMeter(diagnostic);
                       const questions = diagnostic.chatContext?.suggestedQuestions || [];
 
                       return (
@@ -576,24 +501,19 @@ export function DiagnosticPanelRedesign({
                           )}
                         >
                           {/* Progress micro-indicator */}
-                          {progress.label && (
+                          {meter && (
                             <div className="flex items-center justify-between mb-2">
                               <div className="flex-1 h-0.5 bg-white/10 rounded-full overflow-hidden">
                                 <div
-                                  className={cn(
-                                    "h-full rounded-full transition-all duration-400",
-                                    diagnostic.category === 'opportunity'
-                                      ? "bg-gradient-to-r from-purple-400/50 to-transparent animate-pulse"
-                                      : "bg-gradient-to-r from-current to-transparent"
-                                  )}
+                                  className="h-full rounded-full transition-all duration-400 bg-gradient-to-r from-current to-transparent"
                                   style={{
-                                    width: `${progress.progress * 100}%`,
+                                    width: `${meter.progress * 100}%`,
                                     color: config.color
                                   }}
                                 />
                               </div>
                               <span className="ml-2 text-[10px] text-muted-foreground">
-                                {progress.label}
+                                {meter.label}
                               </span>
                             </div>
                           )}
