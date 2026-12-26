@@ -43,12 +43,11 @@ export const containerStyle: ElementStyle = {
   bgColor: 'rgba(255,255,255,0.03)',
 };
 
-// Note fills — the shared dark-gradient families (PRESET_COLORS palette) plus
-// the two bespoke warm "polarity" gradients proven in framing-to-canvas.
-export const WARM_SUN = 'linear-gradient(135deg, #4A2E05 0%, #92400E 60%, #1a0f02 100%)';
-export const WARM_FIRE = 'linear-gradient(135deg, #450A0A 0%, #991B1B 60%, #1a0505 100%)';
+// Note fills, all taken from PRESET_COLORS and matching the fills
+// framing-to-canvas gives the notes it spawns.
+export const NOTE_PURPLE = 'linear-gradient(135deg, #24113D 0%, #3D1E66 100%)';
+export const NOTE_ROYAL = 'linear-gradient(135deg, #1B1024 0%, #351A45 100%)';
 export const NOTE_TEAL = 'linear-gradient(135deg, #11202D 0%, #1E3E4D 100%)';
-export const NOTE_ROSE = 'linear-gradient(135deg, #3B0764 0%, #831843 100%)';
 export const NOTE_VIOLET = 'linear-gradient(135deg, #1A1230 0%, #2B1C52 100%)';
 export const NOTE_EMERALD = 'linear-gradient(135deg, #0F2230 0%, #0F3A3A 100%)';
 
@@ -285,7 +284,7 @@ export function personaInterior(prefix: string, boardRef: string, name: string):
     storyboard(`${prefix}-p`, 60, 140, 260, 250),
     note(`${prefix}-bio`, 400, 140, 'Bio', '🙂', NOTE_TEAL, 'Who are they? Age, role, context.'),
     note(`${prefix}-goal`, 700, 140, 'Goals', '🎯', NOTE_EMERALD, 'What are they trying to achieve?'),
-    note(`${prefix}-pain`, 1000, 140, 'Pain Points', '😖', NOTE_ROSE, 'What gets in their way today?'),
+    note(`${prefix}-pain`, 1000, 140, 'Pain Points', '😖', NOTE_ROYAL, 'What gets in their way today?'),
   ]);
 }
 
@@ -313,8 +312,8 @@ const intentionCore: TemplateDefinition = {
     title('qic-title', 40, 40, 'Intention Core', 'linear-gradient(90deg, #C084FC, #F472B6)'),
     caption('qic-cap', 40, 88, 'Anchor the experience: what pulls people in, what you refuse to build, and the evidence behind both. Click any card to edit it.'),
     block('qic-hub', 'intentionCore', 'Intention Core', 40, 160),
-    note('qic-n1', 550, 160, 'Design Incentives', '🔆', WARM_SUN, 'What draws people in? List the pulls, promises, and rewards.'),
-    note('qic-n2', 550, 520, 'Antivision', '🔥', WARM_FIRE, 'What must this never become? Name the failure modes to design against.'),
+    note('qic-n1', 550, 160, 'Design Incentives', '🔆', NOTE_PURPLE, 'What draws people in? List the pulls, promises, and rewards.'),
+    note('qic-n2', 550, 520, 'Antivision', '🔥', NOTE_ROYAL, 'What must this never become? Name the failure modes to design against.'),
     container('qic-evidence', 900, 160, 300, 560, 'Evidence', 'violet', false),
     doc('qic-d1', 1000, 250, 'Interviews', 'qic-evidence'),
     doc('qic-d2', 1000, 410, 'References', 'qic-evidence'),
@@ -327,7 +326,7 @@ const intentionCore: TemplateDefinition = {
     ...inspirationInterior('qici-i', 'qic-b2-child'),
   ] as CanvasElement[],
   edges: [
-    edge('qic-e1', 'qic-hub', 'qic-n1', 'sunset'),
+    edge('qic-e1', 'qic-hub', 'qic-n1', 'violet'),
     edge('qic-e2', 'qic-hub', 'qic-n2', 'rose'),
     edge('qic-e3', 'qic-n1', 'qic-evidence', 'violet'),
   ],
@@ -420,7 +419,7 @@ const personaEngine: TemplateDefinition = {
     container('qpe-z2', 700, 320, 620, 480, 'User actions & pains', 'rose'),
     ...zoneHeader('qpe-z2h', 700, 320, 620, 'User actions & pains', 'linear-gradient(90deg, #F472B6, #FB7185)', 'rgba(244,114,182,0.35)',
       'Note what users do today, the challenges they face, and what frustrates them most.', 'qpe-z2'),
-    note('qpe-z2n', 736, 450, 'Pain Point', '😖', NOTE_ROSE, 'One friction per note keeps clustering easy.', 'qpe-z2'),
+    note('qpe-z2n', 736, 450, 'Pain Point', '😖', NOTE_ROYAL, 'One friction per note keeps clustering easy.', 'qpe-z2'),
 
     container('qpe-z3', 40, 840, 620, 480, 'Goals & motivations', 'emerald'),
     ...zoneHeader('qpe-z3h', 40, 840, 620, 'Goals & motivations', 'linear-gradient(90deg, #34D399, #22D3EE)', 'rgba(52,211,153,0.35)',

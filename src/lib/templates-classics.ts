@@ -3,7 +3,7 @@ import { makeEmptyTableCells } from '@/types/canvas-elements';
 import type { TemplateDefinition } from './templates';
 import {
   title, caption, divider, note, board, container, shape, storyboard, edge, zone, type Fam,
-  NOTE_TEAL, NOTE_ROSE, NOTE_VIOLET, NOTE_EMERALD, WARM_SUN,
+  NOTE_TEAL, NOTE_ROYAL, NOTE_VIOLET, NOTE_EMERALD, NOTE_PURPLE,
 } from './templates-quickstart';
 
 // ─── Classic templates, rebuilt against the design system ───────────────────
@@ -32,8 +32,8 @@ const STAGES: { key: string; label: string; fam: Fam; cap: string; noteTitle: st
   { key: 'aw', label: 'Awareness', fam: 'violet', cap: 'How does the audience first discover this? Channels, triggers, first impressions.', noteTitle: 'First Touch', emoji: '📣', fill: NOTE_VIOLET },
   { key: 'co', label: 'Consideration', fam: 'ocean', cap: 'What motivates commitment — and what hesitations stand in the way?', noteTitle: 'Motivation', emoji: '🤔', fill: NOTE_TEAL },
   { key: 'en', label: 'Engagement', fam: 'emerald', cap: 'The core interaction. Describe the peak moment of participation.', noteTitle: 'Peak Moment', emoji: '🔥', fill: NOTE_EMERALD },
-  { key: 'ex', label: 'Experience', fam: 'sunset', cap: 'The lived experience: senses, emotions, pacing.', noteTitle: 'How It Feels', emoji: '✨', fill: WARM_SUN },
-  { key: 're', label: 'Reflection', fam: 'rose', cap: 'How do participants reflect, remember, and share afterward?', noteTitle: 'Afterglow', emoji: '💭', fill: NOTE_ROSE },
+  { key: 'ex', label: 'Experience', fam: 'sunset', cap: 'The lived experience: senses, emotions, pacing.', noteTitle: 'How It Feels', emoji: '✨', fill: NOTE_PURPLE },
+  { key: 're', label: 'Reflection', fam: 'rose', cap: 'How do participants reflect, remember, and share afterward?', noteTitle: 'Afterglow', emoji: '💭', fill: NOTE_ROYAL },
 ];
 
 const experienceJourney: TemplateDefinition = {
@@ -125,13 +125,13 @@ const eventBlueprint: TemplateDefinition = {
 
     ...zone('eb-live', 800, 160, 700, 740, 'Live Experience', 'sunset',
       'The event itself. Script the peak, then protect it.'),
-    note('eb-live-n', 836, 310, 'Peak Moment', '✨', WARM_SUN, 'What must every participant feel at least once?', 'eb-live'),
+    note('eb-live-n', 836, 310, 'Peak Moment', '✨', NOTE_PURPLE, 'What must every participant feel at least once?', 'eb-live'),
     board('eb-live-b', 1128, 310, 'Moments', '#F97316', 'eb-live'),
     runOfShowTable('eb-live-t', 836, 680, 'eb-live'),
 
     ...zone('eb-post', 1560, 160, 700, 520, 'Post-Experience', 'rose',
       'The echo: follow-ups, debriefs, and what carries forward.'),
-    note('eb-post-n', 1596, 310, 'Debrief', '💭', NOTE_ROSE, 'What worked, what broke, what surprised.', 'eb-post'),
+    note('eb-post-n', 1596, 310, 'Debrief', '💭', NOTE_ROYAL, 'What worked, what broke, what surprised.', 'eb-post'),
     board('eb-post-b', 1888, 310, 'Learnings', '#EC4899', 'eb-post'),
   ] as CanvasElement[],
   edges: [
@@ -154,7 +154,7 @@ const productCanvas: TemplateDefinition = {
 
     ...zone('pc-prob', 40, 160, 620, 480, 'Problem', 'rose',
       'What hurts today? One problem per note.'),
-    note('pc-prob-n', 76, 290, 'Pain Point', '😖', NOTE_ROSE, '', 'pc-prob'),
+    note('pc-prob-n', 76, 290, 'Pain Point', '😖', NOTE_ROYAL, '', 'pc-prob'),
 
     ...zone('pc-sol', 700, 160, 620, 480, 'Solution', 'emerald',
       'The smallest thing that makes the problem go away.'),
@@ -283,12 +283,12 @@ const brainstormBoard: TemplateDefinition = {
     ...zone('bb-con', 760, 160, 640, 880, 'Converge', 'ocean',
       'Cluster similar ideas, then pick what deserves to live.'),
     note('bb-con-n1', 796, 310, 'Cluster', '🧲', NOTE_TEAL, 'Name the pattern these ideas share.', 'bb-con'),
-    note('bb-con-n2', 796, 670, 'Top Pick', '⭐', NOTE_ROSE, '', 'bb-con'),
+    note('bb-con-n2', 796, 670, 'Top Pick', '⭐', NOTE_ROYAL, '', 'bb-con'),
 
     ...zone('bb-act', 1480, 160, 640, 880, 'Act', 'emerald',
       'Winners become actions with an owner and a date.'),
     note('bb-act-n1', 1516, 310, 'Next Step', '✅', NOTE_EMERALD, '', 'bb-act'),
-    note('bb-act-n2', 1516, 670, 'Owner & When', '🚀', WARM_SUN, '', 'bb-act'),
+    note('bb-act-n2', 1516, 670, 'Owner & When', '🚀', NOTE_PURPLE, '', 'bb-act'),
   ] as CanvasElement[],
   edges: [
     edge('bb-e1', 'bb-div', 'bb-con', 'violet'),
