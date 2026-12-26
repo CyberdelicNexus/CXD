@@ -396,26 +396,5 @@ export const DEFAULT_PLAN_TAB_STATE: PlanTabState = {
   isDetailPanelOpen: false,
 };
 
-// ============================================================================
-// HYPERCUBE FACE COLORS (for visual consistency)
-// ============================================================================
-
-export const HYPERCUBE_FACE_TAGS: HypercubeFaceTag[] = [
-  'Reality Planes',
-  'Sensory Domains',
-  'Presence Types',
-  'State Mapping',
-  'Trait Mapping',
-  'Meaning Architecture',
-  'Core',
-];
-
-export const HYPERCUBE_FACE_COLORS: Record<HypercubeFaceTag, string> = {
-  'Reality Planes': '#8B5CF6',
-  'Sensory Domains': '#EC4899',
-  'Presence Types': '#06B6D4',
-  'State Mapping': '#F59E0B',
-  'Trait Mapping': '#10B981',
-  'Meaning Architecture': '#6366F1',
-  'Core': '#F97316',
-};
+// Face tags and colours live in canvas-elements; re-exported for the plan views.
+export { HYPERCUBE_FACE_TAGS, HYPERCUBE_FACE_COLORS } from './canvas-elements';

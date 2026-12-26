@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { RefreshCw } from "lucide-react";
+import React from "react";
 import { cn } from "@/lib/utils";
 
 // Face colors from FACE_IDENTITY mapping
@@ -42,8 +41,6 @@ interface FaceCompletion {
 
 interface DesignOverviewCardProps {
   faceCompletions: Record<string, number>; // { realityPlanes: 0.78, ... }
-  onRefresh: () => void;
-  lastRefreshTime: number;
   className?: string;
 }
 
@@ -85,39 +82,10 @@ function getFaceName(faceId: string): string {
   return names[faceId] || faceId;
 }
 
-function getRelativeTime(timestamp: number): string {
-  const now = Date.now();
-  const diffMs = now - timestamp;
-  const diffMin = Math.floor(diffMs / 60000);
-
-  if (diffMin < 1) return "Just now";
-  if (diffMin === 1) return "1m ago";
-  if (diffMin < 60) return `${diffMin}m ago`;
-
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours === 1) return "1h ago";
-  if (diffHours < 24) return `${diffHours}h ago`;
-
-  return "1d+ ago";
-}
-
 export function DesignOverviewCard({
   faceCompletions,
-  onRefresh,
-  lastRefreshTime,
   className
 }: DesignOverviewCardProps) {
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [relativeTime, setRelativeTime] = useState(getRelativeTime(lastRefreshTime));
-
-  // Update relative time every 30 seconds
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setRelativeTime(getRelativeTime(lastRefreshTime));
-    }, 30000);
-    return () => clearInterval(interval);
-  }, [lastRefreshTime]);
-
   const faces: FaceCompletion[] = Object.entries(faceCompletions).map(([faceId, completion]) => ({
     faceId,
     completion,
@@ -126,13 +94,6 @@ export function DesignOverviewCard({
 
   const activeFaces = faces.filter(f => f.isActive);
   const overviewText = getOverviewText(activeFaces, faces);
-
-  const handleRefresh = async () => {
-    setIsRefreshing(true);
-    onRefresh();
-    // Spin animation duration
-    setTimeout(() => setIsRefreshing(false), 200);
-  };
 
   return (
     <div className={cn(
@@ -193,28 +154,6 @@ export function DesignOverviewCard({
         <div className="mt-2 text-xs text-muted-foreground text-right">
           {activeFaces.length}/6 faces
         </div>
-      </div>
-
-      {/* Footer with Refresh button */}
-      <div className="flex items-center justify-between">
-        <button
-          onClick={handleRefresh}
-          className={cn(
-            "flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium",
-            "bg-white/5 hover:bg-white/10 border border-white/10",
-            "text-foreground/80 hover:text-foreground transition-all",
-            "min-h-[44px] min-w-[44px]"
-          )}
-        >
-          <RefreshCw className={cn(
-            "w-3.5 h-3.5 transition-transform",
-            isRefreshing && "animate-spin"
-          )} />
-          <span>Refresh</span>
-        </button>
-        <span className="text-xs text-muted-foreground">
-          Last: {relativeTime}
-        </span>
       </div>
     </div>
   );
