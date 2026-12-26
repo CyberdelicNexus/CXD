@@ -12,6 +12,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { FaceTagSelector } from './face-tag-selector';
 import { AssigneeMultiSelect } from './assignee-multi-select';
 import { parseAssignees, serializeAssignees } from './assignee-utils';
+import { AgentHandoff } from './agent-handoff';
 import { useCXDStore } from '@/store/cxd-store';
 import type { HypercubeFaceTag, TaskMetadata } from '@/types/canvas-elements';
 import type { TaskProjection, TaskStatus, TaskPriority, TaskType } from '@/types/plan-types';
@@ -269,6 +270,8 @@ export function TaskDetailPanel({ task, onClose, onUpdate, onNavigate, onDelete 
             </div>
           )}
         </div>
+
+        <AgentHandoff task={task} onUpdate={onUpdate} />
 
         {/* Description/Notes */}
         <div className="space-y-2">

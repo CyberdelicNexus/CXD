@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveCanvasAccess } from '@/lib/canvas-permissions';
 import type { CXDProject } from '@/types/cxd-schema';
 import { compileXSpec } from './compile-xspec';
+import { planSummary } from './plan';
 import type { ConnectPrincipal } from './connect-auth';
 import type { XSpec } from './xspec-schema';
 
@@ -55,7 +56,7 @@ export async function listProjects({ supabase, principal }: ConnectContext): Pro
 }
 
 /** The only way to a project's content. Checks the key's own limit, then live access. */
-export async function openProject({ supabase, principal }: ConnectContext, projectId: string): Promise<{ spec: XSpec; project: CXDProject; role: string; updatedAt: string | null }> {
+export async function openProject({ supabase, principal }: ConnectContext, projectId: string): Promise<{ spec: XSpec; project: CXDProject; role: string; canEdit: boolean; updatedAt: string | null }> {
   // One message for "not yours" and "does not exist", so ids cannot be probed.
   const closed = new ConnectError('No project with that id is open to this key. Use list_projects to see the ones that are.');
   if (!UUID.test(projectId)) throw closed;
@@ -69,11 +70,11 @@ export async function openProject({ supabase, principal }: ConnectContext, proje
   if (!data) throw closed;
   // The row's id and name win over the copies inside the document.
   const project = { ...(data.project_data as object | null), id: data.id, name: data.name } as CXDProject;
-  return { spec: compileXSpec(project), project, role: access.role, updatedAt: data.updated_at };
+  return { spec: compileXSpec(project), project, role: access.role, canEdit: access.canEdit, updatedAt: data.updated_at };
 }
 
 export async function getOverview(ctx: ConnectContext, projectId: string) {
-  const { spec, role, updatedAt } = await openProject(ctx, projectId);
+  const { spec, project, role, updatedAt } = await openProject(ctx, projectId);
   return {
     project: spec.project, role, updatedAt, specVersion: spec.xspec, specHash: spec.hash,
     concept: spec.intent.concept, message: spec.intent.message, planes: spec.planes,
@@ -84,8 +85,9 @@ export async function getOverview(ctx: ConnectContext, projectId: string) {
       canvasSections: spec.canvas.sections.length, canvasTables: spec.canvas.tables.length,
       canvasRelations: spec.canvas.relations.length,
       images: spec.assets.filter((a) => a.kind === 'image').length, documents: spec.assets.filter((a) => a.kind === 'file').length,
-      links: spec.assets.filter((a) => a.kind === 'link').length, tasks: spec.tasks.length,
+      links: spec.assets.filter((a) => a.kind === 'link').length,
     },
+    plan: planSummary(project),
     gaps: spec.gaps.length,
   };
 }

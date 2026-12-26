@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/supabase/client';
 import { useCXDStore } from '@/store/cxd-store';
 import { SupabaseYjsProvider } from '@/lib/yjs/supabase-yjs-provider';
+import { remergeAfterReconnect } from '@/contexts/yjs-project-context';
 
 /**
  * Hook that creates a dedicated Supabase Realtime channel for Yjs CRDT sync.
@@ -47,6 +48,7 @@ export function useYjsSync(projectId: string | null, userId: string | null) {
           console.log('[useYjsSync] Channel reconnected — destroying old provider');
           providerRef.current.destroy();
           providerRef.current = null;
+          remergeAfterReconnect();
         }
         if (syncedTimer) {
           clearTimeout(syncedTimer);

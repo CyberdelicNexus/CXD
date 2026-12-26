@@ -4,16 +4,27 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Check, Copy, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AGENT_NAME } from "@/lib/connect/handoff";
 
 interface ConnectKey {
   id: string;
   name: string;
   token_prefix: string;
+  scope: string;
   project_ids: string[] | null;
   expires_at: string;
   last_used_at: string | null;
 }
 interface ProjectOption { id: string; name: string }
+
+// The Plan tab keeps its assignee names here (assignee-multi-select.tsx).
+function offerAgentAsAssignee() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("plan-assignee-options") ?? "[]");
+    const names: string[] = Array.isArray(saved) ? saved : [];
+    if (!names.includes(AGENT_NAME)) localStorage.setItem("plan-assignee-options", JSON.stringify([...names, AGENT_NAME]));
+  } catch { /* The name can still be typed. */ }
+}
 
 const FAILED = "Something went wrong. Try again in a moment.";
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -59,6 +70,7 @@ export function ConnectSettings() {
   const [name, setName] = useState("");
   const [everyProject, setEveryProject] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
+  const [canPlan, setCanPlan] = useState(false);
   const [days, setDays] = useState(90);
   const [created, setCreated] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -86,9 +98,10 @@ export function ConnectSettings() {
       const result = await call<{ token: string }>("/api/connect/tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, projectIds: everyProject ? null : chosen, expiresInDays: days }),
+        body: JSON.stringify({ name, projectIds: everyProject ? null : chosen, canPlan, expiresInDays: days }),
       });
       setCreated(result.token);
+      if (canPlan) offerAgentAsAssignee();
       setName("");
       setChosen([]);
       await load();
@@ -123,7 +136,7 @@ export function ConnectSettings() {
         <h3 className="mb-1 text-lg font-semibold text-foreground">Connect your AI agent</h3>
         <p className="text-sm text-muted-foreground">
           Let an agent such as Claude Code read your designs and build from them in Unity or another engine.
-          It can read the projects you choose. It cannot change them.
+          It can read the projects you choose. It can never change your design.
         </p>
       </div>
 
@@ -178,6 +191,16 @@ export function ConnectSettings() {
             </label>
           </fieldset>
 
+          <label className="flex items-start gap-2 text-sm text-foreground">
+            <input type="checkbox" checked={canPlan} onChange={(e) => setCanPlan(e.target.checked)} className="mt-1 accent-purple-500" />
+            <span>
+              Let it use the Plan tab
+              <span className="block text-xs text-muted-foreground">
+                It can add tasks, mark its own as done and hand tasks to you. Anything your participant sees, hears or feels waits for your approval. It cannot delete tasks.
+              </span>
+            </span>
+          </label>
+
           <div className="flex items-end justify-between gap-4">
             <div className="space-y-1.5">
               <label htmlFor="connect-days" className="text-sm font-medium text-foreground">Stops working after</label>
@@ -211,7 +234,7 @@ export function ConnectSettings() {
                 {k.name} <span className="font-mono text-xs text-muted-foreground">{k.token_prefix}…</span>
               </p>
               <p className="truncate text-xs text-muted-foreground">
-                {k.project_ids ? k.project_ids.map(nameOf).join(", ") : "Every project"} · until {day(k.expires_at)} ·{" "}
+                {k.project_ids ? k.project_ids.map(nameOf).join(", ") : "Every project"} · {k.scope === "plan" ? "reads and plans" : "reads"} · until {day(k.expires_at)} ·{" "}
                 {k.last_used_at ? `last used ${day(k.last_used_at)}` : "never used"}
               </p>
             </div>

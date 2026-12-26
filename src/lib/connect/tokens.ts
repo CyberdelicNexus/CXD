@@ -19,6 +19,7 @@ export interface ConnectTokenRow {
 export const createTokenSchema = z.object({
   name: z.string().trim().min(1).max(60),
   projectIds: z.array(z.uuid()).min(1).max(50).nullable(),
+  canPlan: z.boolean().default(false),
   expiresInDays: z.union([z.literal(30), z.literal(90), z.literal(365)]),
 });
 
@@ -45,5 +46,5 @@ export function parseBearer(header: string | null): string | null {
 export function isTokenUsable(row: ConnectTokenRow, now: Date): boolean {
   if (row.revoked_at) return false;
   const expires = Date.parse(row.expires_at);
-  return Number.isFinite(expires) && expires > now.getTime() && row.scope === 'read';
+  return Number.isFinite(expires) && expires > now.getTime() && (row.scope === 'read' || row.scope === 'plan');
 }

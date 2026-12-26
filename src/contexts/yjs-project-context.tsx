@@ -71,6 +71,15 @@ export async function flushYjsPersistence(): Promise<boolean> {
   return true;
 }
 
+/**
+ * Call when the live connection comes back after a drop. Changes made meanwhile
+ * by a writer without a tab (an agent, the bridge) are only in the database, and
+ * the next full-state save would otherwise replace them.
+ */
+export function remergeAfterReconnect(): void {
+  _activeSupabasePersistence?.requestDbRemerge();
+}
+
 // ─── Provider ────────────────────────────────────────────────────────────────
 
 interface YjsProjectProviderProps {
