@@ -13,13 +13,17 @@ import {
   ChevronDown,
   ChevronUp,
   X,
-  Sparkles
+  Sparkles,
+  Wrench,
+  ListPlus,
+  Check
 } from "lucide-react";
 import { cn, extractCenterColor, hexToRgba } from "@/lib/utils";
 import { useCXDStore } from "@/store/cxd-store";
 import { EnrichedDiagnostic, DiagnosticCategory, ProjectPhase } from "@/types/diagnostics";
 import { getFaceDisplayName } from "@/lib/display-utils";
 import { getInsightMeter } from "@/lib/insight-meter";
+import { fixLabel, loadDismissedInsights, saveDismissedInsights } from "@/lib/insight-actions";
 import { DesignOverviewCard } from "./design-overview-card";
 import { QuestionChip } from "./question-chip";
 import { AIQuestionGenerator } from "./ai-question-generator";
@@ -69,6 +73,13 @@ interface DiagnosticPanelProps {
   onSendQuestionToChat?: (question: string, diagnostic: EnrichedDiagnostic) => void;
   onGenerateQuestions?: () => Promise<string[]>;
   onGeneratedQuestionClick?: (question: string) => void;
+  /** Ask the assistant for changes that settle the insight. */
+  onFix?: (diagnostic: EnrichedDiagnostic) => void;
+  /** Credits a fix uses with the current model. */
+  fixCost?: number;
+  onAddTask?: (diagnostic: EnrichedDiagnostic) => void;
+  /** Insights that already have an open task in Plan. */
+  taskedInsightIds?: Set<string>;
   isOpen: boolean;
   onToggle: () => void;
 }
@@ -164,6 +175,10 @@ export function DiagnosticPanelRedesign({
   onSendQuestionToChat,
   onGenerateQuestions,
   onGeneratedQuestionClick,
+  onFix,
+  fixCost,
+  onAddTask,
+  taskedInsightIds,
   isOpen,
   onToggle
 }: DiagnosticPanelProps) {
@@ -178,7 +193,9 @@ export function DiagnosticPanelRedesign({
   const [cardStates, setCardStates] = useState<Map<string, CardLifecycleState>>(new Map());
   const [collapsedCategories, setCollapsedCategories] = useState<Set<DiagnosticCategory>>(new Set());
   const [selectedFaceFilter, setSelectedFaceFilter] = useState<string | null>(null);
-  const [dismissedCards, setDismissedCards] = useState<Set<string>>(new Set());
+  const projectId = project?.id;
+  const [dismissedCards, setDismissedCards] = useState<Set<string>>(() => loadDismissedInsights(projectId));
+  useEffect(() => setDismissedCards(loadDismissedInsights(projectId)), [projectId]);
   const [showDismissed, setShowDismissed] = useState(false);
   const [prevDiagnosticIds, setPrevDiagnosticIds] = useState<Set<string>>(new Set());
 
@@ -286,17 +303,18 @@ export function DiagnosticPanelRedesign({
 
   // Handle dismiss
   const handleDismiss = useCallback((diagnosticId: string) => {
-    setDismissedCards(prev => new Set(prev).add(diagnosticId));
-  }, []);
+    const next = new Set(dismissedCards).add(diagnosticId);
+    setDismissedCards(next);
+    saveDismissedInsights(projectId, next);
+  }, [dismissedCards, projectId]);
 
   // Handle restore
   const handleRestore = useCallback((diagnosticId: string) => {
-    setDismissedCards(prev => {
-      const updated = new Set(prev);
-      updated.delete(diagnosticId);
-      return updated;
-    });
-  }, []);
+    const next = new Set(dismissedCards);
+    next.delete(diagnosticId);
+    setDismissedCards(next);
+    saveDismissedInsights(projectId, next);
+  }, [dismissedCards, projectId]);
 
   const hasAnyDiagnostics = diagnostics.length > 0;
   const dismissedDiagnostics = diagnostics.filter(d => dismissedCards.has(d.id));
@@ -577,14 +595,41 @@ export function DiagnosticPanelRedesign({
                                 })}
                               </div>
                             )}
+                          </div>
 
-                            {/* Dismiss button */}
+                          {/* Every insight ends in something to do */}
+                          <div className="mt-3 flex items-center gap-1.5 border-t border-white/10 pt-2.5">
+                            {onFix && (
+                              <button
+                                type="button"
+                                onClick={() => onFix(diagnostic)}
+                                title={`The assistant proposes changes for you to approve${fixCost ? `. Uses ${fixCost} credits` : ""}`}
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-violet-400/40 bg-violet-500/20 px-2 py-1 text-[11px] font-medium text-violet-100 transition-colors hover:bg-violet-500/30"
+                              >
+                                <Wrench className="w-3 h-3" /> {fixLabel(diagnostic)}
+                              </button>
+                            )}
+                            {onAddTask && (taskedInsightIds?.has(diagnostic.id) ? (
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-1 text-[11px] text-emerald-300/90">
+                                <Check className="w-3 h-3" /> In Plan
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onAddTask(diagnostic)}
+                                title="Add this to Plan as a task"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-white/12 bg-white/5 px-2 py-1 text-[11px] text-white/80 transition-colors hover:bg-white/10"
+                              >
+                                <ListPlus className="w-3 h-3" /> Add task
+                              </button>
+                            ))}
                             <button
+                              type="button"
                               onClick={() => handleDismiss(diagnostic.id)}
-                              className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-all"
-                              title="Dismiss"
+                              title="Hide this insight. You can bring it back below"
+                              className="ml-auto whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] text-white/50 transition-colors hover:bg-white/10 hover:text-white/80"
                             >
-                              <X className="w-3 h-3" />
+                              Dismiss
                             </button>
                           </div>
 

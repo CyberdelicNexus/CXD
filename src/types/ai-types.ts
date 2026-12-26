@@ -40,6 +40,11 @@ export interface FramingContext {
     story: string;
     magic: string;
   };
+  stateMapping?: Record<string, string>;
+  traitMapping?: Record<string, string>;
+  sensoryDomains?: Record<string, number>;
+  presenceTypes?: Record<string, number>;
+  realityPlanes?: { code: string; enabled: boolean; interfaceModality: string }[];
   experienceFlow: {
     description: string;
     stages: {
@@ -50,6 +55,7 @@ export interface FramingContext {
       engagementDistribution: Record<string, number>;
       presenceTypes: Record<string, number>;
       realityPlanes: Record<string, boolean>;
+      sensoryDomains?: Record<string, number>;
     }[];
   };
 }

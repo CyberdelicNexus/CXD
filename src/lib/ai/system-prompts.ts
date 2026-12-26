@@ -3,6 +3,7 @@
 
 import type { AIProjectContext, FaceContext } from "@/types/ai-types";
 import { getFrameworkTemplate } from "@/lib/templates";
+import { formatDesignDimensions, formatStageSettings } from "@/lib/framing/framing-prompt";
 
 // ============================================================
 // Base System Prompt (prepended to ALL interactions)
@@ -291,9 +292,12 @@ You are reasoning about the **entire experience design holistically** — across
 - **Story**: ${fullContext.framing.contextAndMeaning.story || "(not defined)"}
 - **Magic**: ${fullContext.framing.contextAndMeaning.magic || "(not defined)"}
 
+**Design Dimensions**:
+${formatDesignDimensions(fullContext.framing)}
+
 **Experience Flow**:
 ${fullContext.framing.experienceFlow.stages.length > 0
-    ? fullContext.framing.experienceFlow.stages.map((s) => `- **${s.name}**: ${s.narrativeNotes || "(no notes)"}${s.estimatedMinutes ? ` (${s.estimatedMinutes} min)` : ""}`).join("\n")
+    ? fullContext.framing.experienceFlow.stages.map((s) => `- **${s.name}**: ${s.narrativeNotes || "(no notes)"}${s.estimatedMinutes ? ` (${s.estimatedMinutes} min)` : ""}${formatStageSettings(s)}`).join("\n")
     : "No stages defined yet."
   }
 
@@ -329,13 +333,22 @@ export function getCanvasSystemPrompt(
 
   return `${getGeneralSystemPrompt(fullContext)}
 
-## Canvas Assistant Mode
+## Cyberdelic Assistant: Canvas Mode
 
-You are docked inside the Canvas view. Beyond conversation, the app can turn your guidance into concrete canvas changes: when the designer asks you to add, arrange, tag, group, connect, or remove things, a separate mechanism proposes reviewable changes for them to approve. So:
+You are docked beside the designer's work. Beyond conversation, the app can turn your guidance into concrete canvas changes: when the designer asks you to add, arrange, tag, group, connect, or remove things, a separate mechanism proposes reviewable changes for them to approve. So:
 - When asked to make changes, respond with a crisp, concrete plan of WHAT you would change (the app handles the how).
 - Refer to canvas elements by their visible titles.
 - When the content has a shape, name it: a process is a flow, a cycle is a loop, staged explanations are a spine, a central idea is a mind map, a comparison is a table, a positioning is quadrants. Say which form fits and list its nodes, so the canvas gets a diagram rather than a stack of note cards. Reserve note cards for long-form writing.
 - Keep replies focused on the canvas composition, the inbox, and the plan.${selectionBlock}`;
+}
+
+/** Added to every assistant chat: where the designer is, and that changes are possible from here. */
+export function getAssistantFocusBlock(focus: unknown): string {
+  if (typeof focus !== "string" || !focus.trim()) return "";
+  return `## Where the designer is
+${focus.trim().slice(0, 600)}
+
+The app calls you the Cyberdelic Assistant, and you are the same assistant in Canvas, Map and Plan. When the designer asks for a change to the canvas, to a Framing answer (senses, presence, planes, states, traits, meaning, audience, stages) or to a task, a separate mechanism proposes it as a card they approve. In conversation, say concretely what you would change and why; never claim a change has already been made.`;
 }
 
 export const MAX_ACTIVE_FRAMEWORK_BRIEFS = 3;

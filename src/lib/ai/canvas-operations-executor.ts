@@ -8,6 +8,7 @@ import type { CanvasElement, CanvasEdge, ContainerElement, ElementStyle, Hypercu
 import type { SanitizedProposal, CanvasBatchMutation } from "@/types/ai-operations";
 import type { ExtractedTask } from "@/lib/ai/ai-response-classifier";
 import { buildConnectorEdge } from "./canvas-operations";
+import type { FramingEdit } from "@/lib/framing/framing-fields";
 import { TINT_GRADIENTS, TINT_RINGS, TINT_TEXT_GRADIENTS } from "./element-generation";
 import { realBounds, overlaps, GRID_PX, type Box } from "@/lib/canvas-layout-rules";
 import { findClearGroupOrigin } from "./draft-layout";
@@ -18,6 +19,8 @@ export interface ApplyPlan {
   notes: string[];
   /** Review pins, already resolved to canvas coordinates. */
   comments: { content: string; position: { x: number; y: number } }[];
+  /** Changes to Framing answers. The caller checks them against the live project. */
+  framing: FramingEdit[];
   /** rows whose targets no longer exist (reported to the user, never silently applied) */
   skippedRowIds: string[];
 }
@@ -212,6 +215,7 @@ export function translateForApply(
   const tasks: ExtractedTask[] = [];
   const notes: string[] = [];
   const comments: ApplyPlan["comments"] = [];
+  const framing: FramingEdit[] = [];
   const skippedRowIds: string[] = [];
   // Patches are field bags that never carry `type`. Accumulating them as
   // Partial<CanvasElement> would spread into a cross-product of the element
@@ -284,6 +288,9 @@ export function translateForApply(
         // plain "rename this card" instruction land where the user can see it.
         if (op.patch.label !== undefined && el.type === "freeform" && op.patch.noteTitle === undefined) {
           updates.noteTitle = op.patch.label;
+        }
+        if (op.patch.task && (el.type === "text" || el.type === "freeform")) {
+          updates.taskMetadata = { ...(el as { taskMetadata?: object }).taskMetadata, ...op.patch.task };
         }
         if (Object.keys(updates).length === 0) { skippedRowIds.push(op.rowId); break; }
         queueUpdate(op.id, updates);
@@ -414,6 +421,9 @@ export function translateForApply(
       case "note":
         notes.push(op.content);
         break;
+      case "framing":
+        framing.push(op.edit);
+        break;
       case "comment": {
         // Pin just off the anchor's top-right corner so it points at the
         // element without covering it. Unanchored comments go to the origin.
@@ -438,5 +448,5 @@ export function translateForApply(
 
   // One row can produce several ops (a multi-target update), so dedupe before
   // reporting "N change(s) skipped" to the user.
-  return { batch, tasks, notes, comments, skippedRowIds: Array.from(new Set(skippedRowIds)) };
+  return { batch, tasks, notes, comments, framing, skippedRowIds: Array.from(new Set(skippedRowIds)) };
 }

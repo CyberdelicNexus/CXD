@@ -3,7 +3,8 @@
 // Review card for a Canvas Assistant proposal. The proposal is DRAWN, not
 // listed: the card shows the diagram as it will land (and existing elements as
 // they will look after their edits), so approving is a judgement about the
-// result rather than a read-through of a checklist. Changes beyond the drawing
+// result rather than a read-through of a checklist. What a drawing cannot show
+// (Framing answers, Plan tasks) is listed before and after. Changes beyond the drawing
 // itself appear as toggle chips; destructive ones are red and never hide
 // inside the picture, so a delete cannot be approved by reflex.
 //
@@ -11,19 +12,21 @@
 // place, instead of the user asking again and getting a second diagram.
 
 import { useMemo, useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import {
   Check, X, Loader2, Trash2, Shapes, Pencil, Tag, FolderPlus, Link2, CheckSquare, FileText,
-  MessageSquare, RefreshCw, ThumbsUp, ThumbsDown,
+  MessageSquare, RefreshCw, ThumbsUp, ThumbsDown, ArrowRight, SlidersHorizontal, Undo2, MapPin,
 } from "lucide-react";
 import { NOT_RIGHT_REASONS } from "@/lib/ai/assistant-feedback";
 import { FORMS } from "@/lib/ai/assistant-forms";
 import { cn } from "@/lib/utils";
 import { useCXDStore } from "@/store/cxd-store";
 import { translateForApply } from "@/lib/ai/canvas-operations-executor";
-import type { CanvasElement } from "@/types/canvas-elements";
+import type { CanvasElement, TaskMetadata } from "@/types/canvas-elements";
+import type { SemanticOp } from "@/types/ai-operations";
 import type { ProposalEntry } from "@/hooks/use-canvas-operations";
 import { MapPreview } from "./map-preview";
+import { formatFramingValue, type FramingEdit } from "@/lib/framing/framing-fields";
 
 const KIND_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   create: Shapes,
@@ -35,6 +38,7 @@ const KIND_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   task: CheckSquare,
   note: FileText,
   comment: MessageSquare,
+  framing: SlidersHorizontal,
 };
 
 /** Follow-ups offered on a diagram the assistant just built. */
@@ -56,10 +60,91 @@ interface CanvasOperationsPreviewProps {
   onChangeForm?: (entry: ProposalEntry) => void;
   /** Rate a built result (beta training signal). Resolves true when it was recorded. */
   onRate?: (entry: ProposalEntry, rating: 1 | -1, reason?: string) => Promise<{ credited: boolean }>;
+  onUndoFraming?: (entryId: string) => void;
+  /** Given outside the Canvas, where a build is not visible. */
+  onShowOnCanvas?: (entryId: string) => void;
+}
+
+interface ChangeRowProps { on: boolean; only: boolean; onToggle: () => void }
+
+/** A change that reads better as words than as a drawing, with its own checkbox. */
+function ChangeRow({ title, on, only, onToggle, children }: ChangeRowProps & { title: string; children?: ReactNode }) {
+  return (
+    <label className={cn("flex items-start gap-2.5 rounded-lg border px-2.5 py-2 transition-colors", only ? "cursor-default" : "cursor-pointer", on ? "border-violet-400/30 bg-violet-500/[0.07]" : "border-white/8 opacity-55")}>
+      {!only && <input type="checkbox" checked={on} onChange={onToggle} className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 accent-violet-500" />}
+      <span className="min-w-0 flex-1">
+        <span className="block break-words text-[11px] font-medium text-foreground/90">{title}</span>
+        {children}
+      </span>
+    </label>
+  );
+}
+
+function BeforeAfter({ name, before, after }: { name?: string; before: string; after: string }) {
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+      {name && <span className="w-12 text-[11px] text-muted-foreground/60">{name}</span>}
+      <span className="text-muted-foreground/60">{before}</span>
+      <ArrowRight className="h-3 w-3 text-muted-foreground/50" aria-label="becomes" />
+      <span className="font-medium text-foreground">{after}</span>
+    </span>
+  );
+}
+
+function TextBeforeAfter({ before, after }: { before?: string; after: string }) {
+  return (
+    <>
+      {!!before && <span className="mt-1 line-clamp-3 text-[11px] leading-snug text-muted-foreground/60 line-through decoration-white/20">{before}</span>}
+      <span className="mt-1 block whitespace-pre-wrap break-words text-xs leading-snug text-foreground/85">{after}</span>
+    </>
+  );
+}
+
+/** One Framing answer, before and after. Text gets room to be read; a number does not need it. */
+function FramingChange({ edit, ...row }: ChangeRowProps & { edit: FramingEdit }) {
+  const before = formatFramingValue(edit.kind, edit.before);
+  const after = formatFramingValue(edit.kind, edit.value);
+  return (
+    <ChangeRow title={edit.label} {...row}>
+      {edit.kind === "text" ? <TextBeforeAfter before={edit.before ? before : undefined} after={after} /> : <BeforeAfter before={before} after={after} />}
+    </ChangeRow>
+  );
+}
+
+type TaskOp = Extract<SemanticOp, { kind: "update" | "task" }>;
+
+const sentence = (value: string | undefined) => (value ? value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, " ") : "None");
+// Dates are calendar days; parsing one as a timestamp can move it a day.
+const day = (value: string | undefined) => (value ? value.slice(0, 10) : "None");
+
+/** A Plan task being added or changed. */
+function TaskChange({ op, live, ...row }: ChangeRowProps & { op: TaskOp; live?: CanvasElement }) {
+  if (op.kind === "task") {
+    const { title, description, metadata } = op.task;
+    const extras = [metadata?.priority && `${sentence(metadata.priority)} priority`, metadata?.dueDate && `Due ${day(metadata.dueDate)}`].filter(Boolean).join(" · ");
+    return (
+      <ChangeRow title={`New task: ${title}`} {...row}>
+        {extras && <span className="mt-0.5 block text-[11px] text-muted-foreground/70">{extras}</span>}
+        {description && description !== title && <span className="mt-1 line-clamp-3 text-xs leading-snug text-foreground/75">{description}</span>}
+      </ChangeRow>
+    );
+  }
+  const { task, content, noteTitle, noteBody } = op.patch;
+  const el = live as (CanvasElement & { content?: string; noteTitle?: string; noteBody?: string; taskMetadata?: TaskMetadata }) | undefined;
+  const meta = el?.taskMetadata;
+  const text = [noteTitle, content, noteBody].filter(Boolean).join("\n");
+  return (
+    <ChangeRow title={(el?.noteTitle || el?.content || "Task").split("\n")[0]} {...row}>
+      {text && <TextBeforeAfter before={noteTitle || content ? undefined : el?.noteBody} after={text} />}
+      {task?.status && <BeforeAfter name="Status" before={sentence(meta?.status)} after={sentence(task.status)} />}
+      {task?.priority && <BeforeAfter name="Priority" before={sentence(meta?.priority)} after={sentence(task.priority)} />}
+      {task?.dueDate && <BeforeAfter name="Due" before={day(meta?.dueDate)} after={day(task.dueDate)} />}
+    </ChangeRow>
+  );
 }
 
 export function CanvasOperationsPreview({
-  entry, onApply, onDiscard, onRefine, onChangeForm, onRate,
+  entry, onApply, onDiscard, onRefine, onChangeForm, onRate, onUndoFraming, onShowOnCanvas,
 }: CanvasOperationsPreviewProps) {
   const { proposal } = entry;
   const [checked, setChecked] = useState<Set<string>>(() => new Set(proposal.rows.map((r) => r.rowId)));
@@ -89,7 +174,11 @@ export function CanvasOperationsPreview({
     const live = project?.canvasLayout?.elements || [];
     const liveEdges = project?.canvasLayout?.edges || [];
     const plan = translateForApply(proposal, checked, live, liveEdges);
-    const patched = new Map(plan.batch.updates.map((u) => [u.id, u.updates]));
+    // A task's status or date is not something a drawing can show.
+    const taskOps = proposal.ops.filter((op): op is TaskOp =>
+      op.kind === "task" || (op.kind === "update" && (!!op.patch.task || !!live.find((el) => el.id === op.id)?.inInbox)));
+    const taskIds = new Set(taskOps.flatMap((op) => (op.kind === "update" ? [op.id] : [])));
+    const patched = new Map(plan.batch.updates.filter((u) => !taskIds.has(u.id)).map((u) => [u.id, u.updates]));
     // The drawing: everything new, plus existing elements as they will look.
     const elements: CanvasElement[] = [
       ...plan.batch.addElements,
@@ -105,8 +194,9 @@ export function CanvasOperationsPreview({
       edges,
       added: plan.batch.addElements.length,
       connectors: plan.batch.addEdges.length,
-      edited: plan.batch.updates.length,
+      edited: patched.size,
       removed: plan.batch.removeElementIds.length,
+      tasks: taskOps.map((op) => ({ op, live: op.kind === "update" ? live.find((el) => el.id === op.id) : undefined })),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proposal, checked, pending]);
@@ -139,7 +229,10 @@ export function CanvasOperationsPreview({
       ].filter(Boolean).join(" · ")
     : "";
   // One row needs no toggles: Build or Discard already says everything.
-  const showChips = proposal.rows.length > 1 || proposal.rows.some((r) => r.destructive);
+  const framingEdits = new Map(proposal.ops.flatMap((op) => (op.kind === "framing" ? [[op.rowId, op.edit] as [string, FramingEdit]] : [])));
+  const taskRowIds = new Set(preview?.tasks.map(({ op }) => op.rowId));
+  const chipRows = proposal.rows.filter((r) => !framingEdits.has(r.rowId) && !taskRowIds.has(r.rowId));
+  const showChips = (proposal.rows.length > 1 && chipRows.length > 0) || proposal.rows.some((r) => r.destructive);
   const draws = !!proposal.creates && checked.has(proposal.creates.rowId);
   const canRefine = entry.status === "applied" && !!entry.builtIds?.length && !!onRefine;
 
@@ -162,9 +255,25 @@ export function CanvasOperationsPreview({
           )}
           {summary && <p className="px-3.5 pt-1.5 text-[11px] text-muted-foreground/70">{summary}</p>}
 
+          {framingEdits.size > 0 && (
+            <div className="flex flex-col gap-1.5 px-3 pt-1">
+              {Array.from(framingEdits.entries()).map(([rowId, edit]) => (
+                <FramingChange key={rowId} edit={edit} on={checked.has(rowId)} only={proposal.rows.length === 1} onToggle={() => toggle(rowId)} />
+              ))}
+            </div>
+          )}
+
+          {preview.tasks.length > 0 && (
+            <div className="flex flex-col gap-1.5 px-3 pt-1.5">
+              {preview.tasks.map(({ op, live }) => (
+                <TaskChange key={op.rowId} op={op} live={live} on={checked.has(op.rowId)} only={proposal.rows.length === 1} onToggle={() => toggle(op.rowId)} />
+              ))}
+            </div>
+          )}
+
           {showChips && (
             <div className="flex flex-wrap gap-1.5 px-3 pt-2">
-              {proposal.rows.map((row) => {
+              {chipRows.map((row) => {
                 const Icon = KIND_ICONS[row.kind] || Pencil;
                 const on = checked.has(row.rowId);
                 return (
@@ -281,6 +390,28 @@ export function CanvasOperationsPreview({
                   Something else
                 </button>
               </div>
+            </div>
+          )}
+          {entry.status === "applied" && ((entry.framingUndo && onUndoFraming) || (entry.builtIds?.length && onShowOnCanvas)) && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {!!entry.builtIds?.length && onShowOnCanvas && (
+                <button
+                  type="button"
+                  onClick={() => onShowOnCanvas(entry.id)}
+                  className="inline-flex items-center gap-1 rounded-full border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 text-[11px] leading-none text-violet-100 transition-colors hover:bg-violet-500/25"
+                >
+                  <MapPin className="h-3 w-3" /> Show on canvas
+                </button>
+              )}
+              {entry.framingUndo && onUndoFraming && (
+                <button
+                  type="button"
+                  onClick={() => onUndoFraming(entry.id)}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] leading-none text-foreground/75 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-foreground"
+                >
+                  <Undo2 className="h-3 w-3" /> Undo Framing changes
+                </button>
+              )}
             </div>
           )}
           {canRefine && (

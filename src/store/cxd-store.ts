@@ -20,6 +20,7 @@ import {
   ExperienceFlowStageV2,
   DEFAULT_EXPERIENCE_FLOW_STAGES,
   StagePresenceTypes,
+  StageSensoryDomains,
   DEFAULT_STAGE_PRESENCE_TYPES,
   appendFrameworkId,
 } from '@/types/cxd-schema';
@@ -220,6 +221,7 @@ interface CXDState {
   updateExperienceFlowStageDistribution: (stageId: string, distribution: EngagementDistribution) => void;
   updateExperienceFlowStageNarrative: (stageId: string, value: string) => void;
   updateExperienceFlowStagePresence: (stageId: string, presenceTypes: StagePresenceTypes) => void;
+  updateExperienceFlowStageSensory: (stageId: string, sensoryDomains: StageSensoryDomains) => void;
   updateExperienceFlowStageTime: (stageId: string, estimatedMinutes: number | null) => void;
   toggleExperienceFlowStageRealityPlane: (stageId: string, code: RealityPlaneCode) => void;
 
@@ -1198,6 +1200,26 @@ export const useCXDStore = create<CXDState>()(
         } else {
           const stages = (currentProject.experienceFlowStages || DEFAULT_EXPERIENCE_FLOW_STAGES).map((s) =>
             s.id === stageId ? { ...s, presenceTypes } : s
+          );
+          set((state) => ({
+            projects: state.projects.map((p) =>
+              p.id === currentProject.id
+                ? { ...p, experienceFlowStages: stages, updatedAt: new Date().toISOString() }
+                : p
+            ),
+          }));
+        }
+      },
+
+      updateExperienceFlowStageSensory: (stageId, sensoryDomains) => {
+        const currentProject = get().getCurrentProject();
+        if (!currentProject) return;
+        const { yDoc } = get();
+        if (yDoc) {
+          yjsUpdateStageField(yDoc, stageId, 'sensoryDomains', sensoryDomains);
+        } else {
+          const stages = (currentProject.experienceFlowStages || DEFAULT_EXPERIENCE_FLOW_STAGES).map((s) =>
+            s.id === stageId ? { ...s, sensoryDomains } : s
           );
           set((state) => ({
             projects: state.projects.map((p) =>

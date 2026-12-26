@@ -19,6 +19,8 @@ import { logAssistantEvent, snapshotBuild } from "@/lib/ai/assistant-feedback";
 import { realBounds } from "@/lib/canvas-layout-rules";
 import type { CanvasElement } from "@/types/canvas-elements";
 import type { CanvasBatchMutation, SanitizedProposal } from "@/types/ai-operations";
+import { describeFocus, focusFaceTag, type AssistantFocus } from "@/lib/ai/assistant-focus";
+import { applyFramingEdits, invertFramingEdits, readFramingValue, revalidateFramingEdits, type FramingEdit } from "@/lib/framing/framing-fields";
 
 export type ProposalStatus = "pending" | "applying" | "applied" | "discarded" | "error";
 
@@ -33,6 +35,10 @@ export interface ProposalEntry {
   builtIds?: string[];
   /** Form the user chose, when they were asked. */
   form?: FormId;
+  /** Chat this belongs to: the Map keeps one conversation per face. */
+  threadKey?: string;
+  /** Framing changes this entry made, kept so they can be put back. */
+  framingUndo?: FramingEdit[];
 }
 
 export interface ProposeOptions {
@@ -59,6 +65,9 @@ interface UseCanvasOperationsOptions {
   styleNote?: string;
   /** For the beta feedback log. */
   projectId?: string;
+  /** Where the assistant was opened from; undefined means the Canvas. */
+  focus?: AssistantFocus;
+  threadKey?: string;
 }
 
 /** How long after a build its disappearance still counts as "taken back". */
@@ -100,7 +109,40 @@ function showBuild(batch: CanvasBatchMutation): void {
   startBuild(batch.addElements, batch.addEdges);
 }
 
-export function useCanvasOperations({ provider, selectedElementIds, styleNote, projectId }: UseCanvasOperationsOptions) {
+/**
+ * Finish a proposal with what only this browser knows: the live value each
+ * Framing change replaces, and the face the designer is working on.
+ */
+function localize(proposal: SanitizedProposal, focus: AssistantFocus | undefined): SanitizedProposal {
+  const project = useCXDStore.getState().getCurrentProject();
+  if (!project) return proposal;
+  const unchanged = new Set<string>();
+  const ops = proposal.ops.map((op) => {
+    if (op.kind === "framing") {
+      const before = readFramingValue(project, op.edit.path);
+      if (before === op.edit.value) unchanged.add(op.rowId);
+      return { ...op, edit: { ...op.edit, before } };
+    }
+    if (op.kind === "task" && focus?.faceId && op.task.suggestedFaces.length === 0) {
+      return { ...op, task: { ...op.task, suggestedFaces: [focus.faceId] } };
+    }
+    return op;
+  });
+  const tag = focusFaceTag(focus);
+  if (tag && proposal.creates) {
+    for (const el of proposal.creates.elements) {
+      if (!el.containerId && !el.hypercubeTags?.length && el.type !== "line") el.hypercubeTags = [tag];
+    }
+  }
+  return {
+    ...proposal,
+    ops: ops.filter((op) => !unchanged.has(op.rowId)),
+    rows: proposal.rows.filter((r) => !unchanged.has(r.rowId)),
+  };
+}
+
+export function useCanvasOperations({ provider, selectedElementIds, styleNote, projectId, focus, threadKey }: UseCanvasOperationsOptions) {
+  const offCanvas = !!focus && focus.surface !== "canvas";
   const [proposals, setProposals] = useState<ProposalEntry[]>([]);
   const [proposingSince, setProposingSince] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -173,6 +215,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
             : "",
           opts.form ? FORMS[opts.form].directive : "",
           styleNote ? `Follow this project's saved style: ${styleNote}` : "",
+          describeFocus(focus),
         ].filter(Boolean);
         const result = await proposeCanvasOperations(
           directives.length ? `${instruction}\n\n${directives.join("\n")}` : instruction,
@@ -180,14 +223,16 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
             provider,
             selectedElementIds: opts.targetIds ?? selectedElementIds,
             groundingText: opts.groundingText,
+            // Refining something just drawn is about those elements, even from Plan.
+            planTasksOnly: focus?.surface === "plan" && !opts.targetIds && !opts.replaceIds,
           },
         );
         if (!result.success || !result.proposal) {
           setProposeError(result.error || "Couldn't build a change set.");
           return "failed";
         }
-        if (result.proposal.rows.length === 0) return "empty";
-        const proposal = result.proposal;
+        const proposal = localize(result.proposal, focus);
+        if (proposal.rows.length === 0) return "empty";
         if (opts.replaceIds?.length && proposal.creates) {
           const rowId = "row-replace";
           const n = opts.replaceIds.length;
@@ -215,7 +260,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
         const shown = opts.label ?? instruction;
         setProposals((prev) => [
           ...prev,
-          { id, instruction: shown, proposal, status: "pending", ...(opts.form ? { form: opts.form } : {}) },
+          { id, instruction: shown, proposal, status: "pending", threadKey, ...(opts.form ? { form: opts.form } : {}) },
         ]);
         // Beta log: when the form was offered, what was suggested against what was chosen.
         if (opts.suggestedForm) {
@@ -229,7 +274,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
         setProposingSince(null);
       }
     },
-    [provider, selectedElementIds, styleNote],
+    [provider, selectedElementIds, styleNote, focus, threadKey],
   );
 
   /** Clear a stale failure notice — it must not outlive the turn it belongs to. */
@@ -237,12 +282,10 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
 
   const apply = useCallback(
     async (entryId: string, selectedRowIds: Set<string>) => {
-      let entry: ProposalEntry | undefined;
-      setProposals((prev) => {
-        entry = prev.find((p) => p.id === entryId);
-        return prev.map((p) => (p.id === entryId ? { ...p, status: "applying" as const } : p));
-      });
-      if (!entry) return;
+      // Read from the ref: React may run a state updater later, which left the card applying for good.
+      const entry = proposalsRef.current.find((p) => p.id === entryId);
+      if (!entry || entry.status === "applying" || entry.status === "applied") return;
+      setProposals((prev) => prev.map((p) => (p.id === entryId ? { ...p, status: "applying" as const } : p)));
 
       const state = useCXDStore.getState();
       const project = state.getCurrentProject();
@@ -250,9 +293,15 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
       const liveEdges = project?.canvasLayout?.edges || [];
 
       const plan = translateForApply(entry.proposal, selectedRowIds, liveElements, liveEdges, {
-        viewportCenter: visibleCentre(),
+        // The Map and Plan move the shared viewport, so "where you are looking" only means something on the Canvas.
+        viewportCenter: offCanvas ? undefined : visibleCentre(),
         boardId: state.activeBoardId ?? null,
       });
+
+      // Elements take the open surface, which in the Map is the cube itself: a
+      // drawing asked for there still belongs on the canvas.
+      plan.batch.addElements = plan.batch.addElements.map((el) => ({ ...el, surface: el.surface ?? "canvas" }));
+      plan.batch.addEdges = plan.batch.addEdges.map((e) => ({ ...e, surface: e.surface ?? "canvas" }));
 
       const hasCanvasWork =
         plan.batch.addElements.length > 0 ||
@@ -264,12 +313,21 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
       // Blocked by the object quota: nothing is applied, so don't run the
       // task/note side effects either.
       const canvasOk = hasCanvasWork ? state.applyCanvasBatch(plan.batch) : true;
-      if (canvasOk && hasCanvasWork) {
+      if (canvasOk && hasCanvasWork && !offCanvas) {
         if (plan.batch.addElements.length > 0) showBuild(plan.batch);
         else if (plan.batch.updates.length > 0) requestSelection(plan.batch.updates.map((u) => u.id));
       }
 
       let sideNotes = "";
+      let framingUndo: FramingEdit[] | undefined;
+      let heldBack = 0;
+      if (canvasOk && plan.framing.length > 0 && project) {
+        const { fresh, stale } = revalidateFramingEdits(project, plan.framing);
+        applyFramingEdits(state, fresh);
+        framingUndo = invertFramingEdits(fresh);
+        heldBack = stale.length;
+        if (fresh.length > 0) sideNotes += ` ${fresh.length} Framing answer${fresh.length === 1 ? "" : "s"} updated.`;
+      }
       if (canvasOk && plan.tasks.length > 0) {
         const r = await createTasksFromAI(plan.tasks, { chatMessageId: entryId }, syncAddElement);
         sideNotes += r.success
@@ -290,8 +348,9 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
         for (const c of plan.comments) state.addComment(c.content, c.position);
         sideNotes += ` ${plan.comments.length} comment(s) pinned.`;
       }
-      if (canvasOk && plan.skippedRowIds.length > 0) {
-        sideNotes += ` ${plan.skippedRowIds.length} change(s) skipped (elements changed since the proposal).`;
+      const skipped = plan.skippedRowIds.length + heldBack;
+      if (canvasOk && skipped > 0) {
+        sideNotes += ` ${skipped} change${skipped === 1 ? "" : "s"} skipped (edited since the proposal).`;
       }
 
       const builtIds = plan.batch.addElements.map((el: CanvasElement) => el.id);
@@ -318,16 +377,42 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
               ? {
                   ...p,
                   status: "applied" as const,
-                  resultNote: `On the canvas.${sideNotes}`.trim(),
+                  resultNote: `${hasCanvasWork ? (focus?.surface === "plan" && builtIds.length === 0 ? "Tasks updated." : "On the canvas.") : ""}${sideNotes}`.trim() || "Nothing to change.",
                   ...(builtIds.length > 0 ? { builtIds } : {}),
+                  ...(framingUndo?.length ? { framingUndo } : {}),
                 }
               : { ...p, status: "error" as const, resultNote: "Blocked by the free-tier object limit." }
             : p,
         ),
       );
     },
-    [syncAddElement, projectId, provider, watchBuild],
+    [syncAddElement, projectId, provider, watchBuild, focus, offCanvas],
   );
+
+  /** Put back the Framing answers an entry changed, leaving any edited since alone. */
+  const undoFraming = useCallback((entryId: string) => {
+    const entry = proposalsRef.current.find((p) => p.id === entryId);
+    const state = useCXDStore.getState();
+    const project = state.getCurrentProject();
+    if (!entry?.framingUndo || !project) return;
+    const { fresh, stale } = revalidateFramingEdits(project, entry.framingUndo);
+    applyFramingEdits(state, fresh);
+    const note = [
+      fresh.length > 0 && `${fresh.length} Framing answer${fresh.length === 1 ? "" : "s"} put back.`,
+      stale.length > 0 && `${stale.length} left as ${stale.length === 1 ? "it is" : "they are"} (edited since).`,
+    ].filter(Boolean).join(" ");
+    setProposals((prev) => prev.map((p) => (p.id === entryId ? { ...p, framingUndo: undefined, resultNote: note } : p)));
+  }, []);
+
+  /** Go to the Canvas and frame what an entry built there. */
+  const showOnCanvas = useCallback((entryId: string) => {
+    const ids = new Set(proposalsRef.current.find((p) => p.id === entryId)?.builtIds || []);
+    const state = useCXDStore.getState();
+    const layout = state.getCurrentProject()?.canvasLayout;
+    const elements = (layout?.elements || []).filter((el) => ids.has(el.id));
+    state.setCanvasViewMode("canvas");
+    showBuild({ addElements: elements, addEdges: (layout?.edges || []).filter((e) => ids.has(e.fromNodeId) && ids.has(e.toNodeId)), updates: [], removeElementIds: [], removeEdgeIds: [] });
+  }, []);
 
   /**
    * Apply a batch computed locally (tidy, connect in order): no model call, no
@@ -337,13 +422,13 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
   const applyLocal = useCallback((label: string, batch: CanvasBatchMutation | null, emptyNote: string) => {
     const id = crypto.randomUUID();
     const settle = (status: ProposalStatus, resultNote: string) =>
-      setProposals((prev) => [...prev, { id, instruction: label, proposal: EMPTY_PROPOSAL, status, resultNote }]);
+      setProposals((prev) => [...prev, { id, instruction: label, proposal: EMPTY_PROPOSAL, status, resultNote, threadKey }]);
     if (!batch) return settle("discarded", emptyNote);
     const ok = useCXDStore.getState().applyCanvasBatch(batch);
     if (!ok) return settle("error", "Blocked by the free-tier object limit.");
     const touched = batch.updates.length + batch.addEdges.length + batch.addElements.length;
     settle("applied", `Done: ${touched} change${touched === 1 ? "" : "s"}. Undo with Ctrl+Z.`);
-  }, []);
+  }, [threadKey]);
 
   const discard = useCallback((entryId: string) => {
     {
@@ -364,5 +449,5 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
     setProposals((prev) => prev.map((p) => (p.id === entryId ? { ...p, status: "discarded" as const } : p)));
   }, [projectId, provider]);
 
-  return { proposals, isProposing, elapsedSeconds, proposeError, propose, apply, applyLocal, discard, clearProposeError, markSuperseded };
+  return { proposals, isProposing, elapsedSeconds, proposeError, propose, apply, applyLocal, discard, undoFraming, showOnCanvas, clearProposeError, markSuperseded };
 }

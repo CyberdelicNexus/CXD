@@ -13,6 +13,7 @@ import { canvasOperationsSchema, sanitizeCanvasOperations, CANVAS_OPERATIONS_GUI
 import type { AIProviderKey, AIProjectContext } from "@/types/ai-types";
 import { CREDIT_COSTS } from "@/types/ai-types";
 import type { CanvasInventory } from "@/types/ai-operations";
+import { framingStages, formatFramingFields } from "@/lib/framing/framing-prompt";
 
 // Model IDs may arrive from the client in the `provider` field.
 const modelToProvider: Record<string, AIProviderKey> = {
@@ -157,12 +158,14 @@ export async function POST(request: Request) {
     const systemPrompt =
       (projectContext ? getGeneralSystemPrompt(projectContext) : "You are the CXD canvas assistant.") +
       "\n" + CANVAS_OPERATIONS_GUIDE;
+    const framingFields = formatFramingFields(projectContext?.framing);
     const userPrompt =
       `Canvas inventory (${inventory.totalCount} elements total${inventory.truncated ? ", truncated to the most relevant" : ""}):\n` +
       JSON.stringify(inventory.elements) +
       (Array.isArray(inventory.connections) && inventory.connections.length > 0
         ? `\n\nExisting connectors between them (from id -> to id):\n${JSON.stringify(inventory.connections.slice(0, 200))}`
         : "") +
+      (framingFields ? `\n\nFRAMING FIELDS:\n${framingFields}` : "") +
       `\n\nSelected element ids: ${JSON.stringify(inventory.selectedIds)}` +
       `\n\nInstruction:\n${instruction.trim()}`;
 
@@ -198,7 +201,7 @@ export async function POST(request: Request) {
     }
 
     // 8. Server-side sanitize — the client never applies raw model output
-    const proposal = sanitizeCanvasOperations(result.object, inventory);
+    const proposal = sanitizeCanvasOperations(result.object, inventory, framingStages(projectContext?.framing));
 
     // A model that hallucinates ids produces a confident reply with nothing to
     // approve; surface that rather than letting it fail silently.

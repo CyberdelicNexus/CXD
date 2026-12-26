@@ -5,6 +5,7 @@
 import { useCXDStore } from "@/store/cxd-store";
 import { getFullProjectContext, buildCanvasInventory } from "@/utils/ai-context-aggregator";
 import type { SanitizedProposal } from "@/types/ai-operations";
+import type { CanvasElement } from "@/types/canvas-elements";
 
 export interface ProposeResult {
   success: boolean;
@@ -12,9 +13,16 @@ export interface ProposeResult {
   error?: string;
 }
 
+function isPlanTask(el: CanvasElement): boolean {
+  if (el.type !== "freeform" && el.type !== "text") return false;
+  const card = el as { cardType?: string; taskMetadata?: { isActionable?: boolean; status?: string; isArchived?: boolean } };
+  if (card.taskMetadata?.isArchived) return false;
+  return card.cardType === "task" || !!card.taskMetadata?.isActionable || !!card.taskMetadata?.status;
+}
+
 export async function proposeCanvasOperations(
   instruction: string,
-  options: { provider?: string; selectedElementIds?: string[]; groundingText?: string } = {},
+  options: { provider?: string; selectedElementIds?: string[]; groundingText?: string; planTasksOnly?: boolean } = {},
 ): Promise<ProposeResult> {
   try {
     if (!instruction || !instruction.trim()) {
@@ -33,7 +41,10 @@ export async function proposeCanvasOperations(
     // The assistant works on the board the user has open: other boards' elements
     // are not on screen and must not be offered as targets.
     const activeBoardId = state.activeBoardId ?? null;
-    const visible = elements.filter((el) => (el.boardId ?? null) === activeBoardId && !el.inInbox && el.surface !== "hypercube");
+    // In Plan it is the reverse: tasks are the subject, wherever they are kept.
+    const visible = options.planTasksOnly
+      ? elements.filter(isPlanTask)
+      : elements.filter((el) => (el.boardId ?? null) === activeBoardId && !el.inInbox && el.surface !== "hypercube");
     const inventory = buildCanvasInventory(visible, options.selectedElementIds || [], edges);
 
     const fullInstruction = options.groundingText

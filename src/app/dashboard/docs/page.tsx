@@ -794,9 +794,9 @@ const docSections: DocSection[] = [
         </div>
 
         <div>
-          <h2 className="text-2xl font-semibold mb-3 text-white">Canvas Assistant <span className="text-xs bg-violet-500/30 px-2 py-0.5 rounded ml-2 align-middle">Beta</span></h2>
+          <h2 className="text-2xl font-semibold mb-3 text-white">Cyberdelic Assistant <span className="text-xs bg-violet-500/30 px-2 py-0.5 rounded ml-2 align-middle">Beta</span></h2>
           <p className="text-white/60 mb-4 leading-relaxed">
-            Open the Canvas Assistant from its launcher on the canvas and describe what you need. It works on the board you have open
+            Open the Cyberdelic Assistant from its launcher in Canvas or Plan and describe what you need. It works on the board you have open
             and always shows a preview before anything changes.
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

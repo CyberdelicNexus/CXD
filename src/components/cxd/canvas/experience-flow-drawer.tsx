@@ -15,6 +15,9 @@ import {
   DEFAULT_STAGE_PRESENCE_TYPES,
   REALITY_PLANES,
   RealityPlaneCode,
+  SENSORY_DOMAINS,
+  SensoryDomainCode,
+  DEFAULT_STAGE_SENSORY_DOMAINS,
 } from "@/types/cxd-schema";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -46,6 +49,10 @@ import {
   Cpu,
   Fingerprint,
   Lightbulb,
+  Ear,
+  Flower2,
+  Cherry,
+  Hand,
 } from "lucide-react";
 
 // Icon map for reality planes
@@ -57,6 +64,15 @@ const REALITY_ICONS: Record<RealityPlaneCode, React.ReactNode> = {
   GR: <Cpu className="w-3.5 h-3.5" />,
   BR: <Fingerprint className="w-3.5 h-3.5" />,
   CR: <Lightbulb className="w-3.5 h-3.5" />,
+};
+
+// Icon map for senses
+const SENSORY_ICONS: Record<SensoryDomainCode, React.ReactNode> = {
+  visual: <Eye className="w-4 h-4" />,
+  auditory: <Ear className="w-4 h-4" />,
+  olfactory: <Flower2 className="w-4 h-4" />,
+  gustatory: <Cherry className="w-4 h-4" />,
+  haptic: <Hand className="w-4 h-4" />,
 };
 
 // Icon map for presence types
@@ -103,6 +119,7 @@ export function ExperienceFlowDrawer() {
     updateExperienceFlowStageDistribution,
     updateExperienceFlowStageNarrative,
     updateExperienceFlowStagePresence,
+    updateExperienceFlowStageSensory,
     updateExperienceFlowStageTime,
     toggleExperienceFlowStageRealityPlane,
   } = useCXDStore();
@@ -163,6 +180,12 @@ export function ExperienceFlowDrawer() {
       [type]: isSelected ? 0 : 100,
     };
     updateExperienceFlowStagePresence(activeStageId, newPresence);
+  };
+
+  const sensoryDomains = { ...DEFAULT_STAGE_SENSORY_DOMAINS, ...currentStage?.sensoryDomains };
+  const handleSensoryToggle = (code: SensoryDomainCode) => {
+    if (!activeStageId) return;
+    updateExperienceFlowStageSensory(activeStageId, { ...sensoryDomains, [code]: sensoryDomains[code] > 0 ? 0 : 100 });
   };
 
   const handleStartEdit = (stageId: string, currentName: string) => {
@@ -539,7 +562,7 @@ export function ExperienceFlowDrawer() {
             {currentStage && (
               <div className="space-y-3">
 
-                {/* 4-column layout: 10% | 20% | 20% | 50% */}
+                {/* 5-column layout: 10% | 20% | 15% | 20% | 35% */}
                 <div className="flex flex-col md:flex-row gap-8 items-start">
                   {/* Column 1: Degree of Engagement (10%) */}
                   <div className="w-full md:w-[10%] space-y-4">
@@ -654,7 +677,39 @@ export function ExperienceFlowDrawer() {
                     </div>
                   </div>
 
-                  {/* Column 3: Reality Planes (20%) */}
+                  {/* Column 3: Senses (15%) */}
+                  <div className="w-full md:w-[15%] space-y-4">
+                    <Label className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/50 mb-1 block">Senses</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {SENSORY_DOMAINS.map((sd) => {
+                        const isSelected = sensoryDomains[sd.code] > 0;
+                        return (
+                          <button
+                            key={sd.code}
+                            onClick={() => handleSensoryToggle(sd.code)}
+                            aria-pressed={isSelected}
+                            className={cn(
+                              "flex flex-col items-center justify-center p-2 rounded-xl border transition-all duration-300 relative active:scale-95",
+                              isSelected
+                                ? "bg-gradient-to-br from-amber-300/15 to-transparent border-amber-300/60 text-amber-200"
+                                : "bg-white/[0.05] border-white/10 text-white/40 opacity-70 hover:opacity-100 hover:bg-white/[0.08]"
+                            )}
+                            title={isSelected && sensoryDomains[sd.code] < 100 ? `${sd.label}, ${sensoryDomains[sd.code]}%` : sd.label}
+                          >
+                            <div className="mb-0.5 scale-90">{SENSORY_ICONS[sd.code]}</div>
+                            <span className={cn(
+                              "text-[9px] font-bold uppercase tracking-tight leading-none",
+                              isSelected ? "text-white" : "text-white/40"
+                            )}>
+                              {sd.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Column 4: Reality Planes (20%) */}
                   <div className="w-full md:w-[20%] space-y-4">
                     <Label className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/50 mb-1 block">Reality</Label>
                     <div className="grid grid-cols-2 gap-2">
@@ -686,8 +741,8 @@ export function ExperienceFlowDrawer() {
                     </div>
                   </div>
 
-                  {/* Column 4: Experience Script (50%) */}
-                  <div className="w-full md:w-[50%] space-y-4">
+                  {/* Column 5: Experience Script (35%) */}
+                  <div className="w-full md:w-[35%] space-y-4">
                     <div className="space-y-3">
                       <Label className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/50 mb-1 block">Experience Script</Label>
                       <Textarea

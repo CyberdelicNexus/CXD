@@ -17,6 +17,7 @@ import {
 } from "./element-generation";
 import { CANVAS_COMPOSITION_SKILL } from "./canvas-skill";
 import { connectorsThroughNodes } from "./draft-layout";
+import { coerceFramingValue, resolveFramingField } from "@/lib/framing/framing-fields";
 
 const HYPERCUBE_TAG_VALUES = HYPERCUBE_FACE_TAGS as [HypercubeFaceTag, ...HypercubeFaceTag[]];
 
@@ -50,7 +51,7 @@ const COORD_LIMIT = 50000;
 export const canvasOpRowSchema = z.object({
   // "create" and "connect" stay valid so recorded proposals still parse, but
   // the guide sends new elements and connectors to the compact lists instead.
-  op: z.enum(["create", "update", "delete", "tag", "group", "connect", "task", "note", "comment"]),
+  op: z.enum(["create", "update", "delete", "tag", "group", "connect", "task", "note", "comment", "framing"]),
   summary: z.string().describe('Short human-readable description of this change, e.g. "Delete 2 empty cards"'),
   kind: z.enum([
     "container", "text", "shape", "freeform", "image", "line",
@@ -60,8 +61,8 @@ export const canvasOpRowSchema = z.object({
   ref: z.string().describe('Always "".'),
   parentRef: z.string().describe('Always "".'),
   targetIds: z.array(z.string()).describe("Existing element ids from the inventory ONLY. [] when unused."),
-  label: z.string().describe('Frame name / note title / group name / edge label / task title, per op. "" when unused.'),
-  content: z.string().describe('Node text, floating text, note body, or task description, per op. "" when unused.'),
+  label: z.string().describe('Frame name / note title / group name / edge label / task title / Framing field path, per op. "" when unused.'),
+  content: z.string().describe('Node text, floating text, note body, task description, or new Framing value, per op. "" when unused.'),
   x: z.number().describe("Always 0 (move an element through props)."),
   y: z.number().describe("Always 0."),
   width: z.number().describe("Always 0."),
@@ -109,7 +110,7 @@ export const canvasOperationsSchema = z.object({
   reply: z.string().describe("1-3 sentence explanation of the proposed changes, shown to the user"),
   nodes: z.array(canvasNodeRowSchema).describe(`Every NEW element. At most ${MAX_NODES}. [] when none.`),
   links: z.array(canvasLinkRowSchema).describe(`Every NEW connector. At most ${MAX_LINKS}. [] when none.`),
-  operations: z.array(canvasOpRowSchema).describe(`Changes to EXISTING elements, tasks, notes, comments. At most ${MAX_OPS}. [] when none.`),
+  operations: z.array(canvasOpRowSchema).describe(`Changes to EXISTING elements, Framing answers, tasks, notes, comments. At most ${MAX_OPS}. [] when none.`),
 });
 
 export type CanvasOpRow = z.infer<typeof canvasOpRowSchema>;
@@ -154,10 +155,12 @@ function validTags(tags: (HypercubeFaceTag | string)[] | null | undefined): Hype
  *   (fresh UUIDs, clamped coords, tag hygiene) + ref-to-ref connects ride along
  * - targeting rows keep only ids present in the inventory
  * - malformed rows are dropped, never fail the whole proposal
+ * - framing rows keep only fields that exist on this project, with values coerced to the field's type
  */
 export function sanitizeCanvasOperations(
   raw: CanvasOperationsRaw,
   inventory: CanvasInventory,
+  stages: { id: string; name: string }[] = [],
 ): SanitizedProposal {
   const knownIds = new Set(inventory.elements.map((e) => e.id));
   const rows: ProposalRow[] = [];
@@ -206,6 +209,8 @@ export function sanitizeCanvasOperations(
   const attemptedRows = [...expandedNodes, ...expandedLinks, ...(raw.operations || []).slice(0, MAX_OPS)];
   let keptNonCreate = 0;
   const DUE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  // One field changes once: when the model writes it twice, its last word stands.
+  const framingRowByPath = new Map<string, string>();
 
   for (const r of attemptedRows) {
     const summary = (r.summary || "").trim().slice(0, MAX_SUMMARY);
@@ -243,6 +248,16 @@ export function sanitizeCanvasOperations(
         const shapeType = propOneOf(p.shapeType, SHAPE_TYPES);
         if (shapeType) patch.shapeType = shapeType;
         if (typeof p.titled === "boolean") patch.hideLabel = !p.titled;
+        const taskStatus = propOneOf(p.status, ["not_started", "in_progress", "completed", "blocked"] as const);
+        const taskPriority = propOneOf(p.priority, ["low", "medium", "high", "urgent"] as const);
+        const taskDue = propStr(p.dueDate, 10);
+        if (taskStatus || taskPriority || (taskDue && DUE_DATE_RE.test(taskDue))) {
+          patch.task = {
+            ...(taskStatus ? { status: taskStatus } : {}),
+            ...(taskPriority ? { priority: taskPriority } : {}),
+            ...(taskDue && DUE_DATE_RE.test(taskDue) ? { dueDate: taskDue } : {}),
+          };
+        }
         if (Object.keys(patch).length === 0) break;
         // One row covers ALL surviving target ids — the approval checkbox
         // must not silently narrow to just the first id.
@@ -366,6 +381,24 @@ export function sanitizeCanvasOperations(
         keptNonCreate++;
         break;
       }
+      case "framing": {
+        const field = resolveFramingField(r.label, stages);
+        const value = field ? coerceFramingValue(field, r.content) : undefined;
+        if (!field || value === undefined) break;
+        const edit = { path: field.path, label: field.label, kind: field.kind, value };
+        const existing = framingRowByPath.get(field.path);
+        if (existing) {
+          const op = ops.find((o) => o.rowId === existing);
+          if (op?.kind === "framing") op.edit = edit;
+        } else {
+          const rowId = nextRowId();
+          framingRowByPath.set(field.path, rowId);
+          ops.push({ rowId, kind: "framing", edit });
+          rows.push({ rowId, kind: "framing", summary: field.label, destructive: false });
+        }
+        keptNonCreate++;
+        break;
+      }
     }
   }
 
@@ -439,7 +472,7 @@ const QUESTION_PREFIX_RE = /^(what|why|how|should|do you|can you explain|explain
 // "Could/would/can you ..." reads as a polite imperative when an action verb
 // follows — it should not be disqualified the way "What should I..." is.
 const POLITE_REQUEST_RE = /^(could|would|can)\s+you\b/i;
-const ACTION_RE = /\b(add|create|make|build|place|put|insert|delete|remove|clear|move|arrange|align|organi[sz]e|group|ungroup|tag|untag|label|connect|link|rename|resize|duplicate|split|merge|reorder|clean\s?up|lay\s?out|change|set|write|sort|distribute|swap|tidy)\b/i;
+const ACTION_RE = /\b(add|create|make|build|place|put|insert|delete|remove|clear|move|arrange|align|organi[sz]e|group|ungroup|tag|untag|label|connect|link|rename|resize|duplicate|split|merge|reorder|clean\s?up|lay\s?out|change|set|write|sort|distribute|swap|tidy|raise|lower|strengthen|increase|decrease|enable|disable|turn|mark|fill|rewrite|shorten|reschedule)\b/i;
 
 /** True when a message reads as a canvas instruction rather than a question. */
 export function isActionableMessage(text: string): boolean {
@@ -465,15 +498,24 @@ YOUR ANSWER HAS THREE LISTS, each [] when unused:
 EVERY field must be present on every row. When a field does not apply, send the empty value: "" for strings, [] for targetIds, 0 for numbers, "none" for kind/shape/tint, "{}" for props.
 
 FIELD MAPPING (the same few fields mean different things per op):
-- op=update, delete, tag, group, task, note, comment are the only ops you write in 'operations'. New elements and connectors NEVER go there: they go in 'nodes' and 'links' (below), which are far shorter to write.
+- op=update, delete, tag, group, task, note, comment, framing are the only ops you write in 'operations'. New elements and connectors NEVER go there: they go in 'nodes' and 'links' (below), which are far shorter to write.
 - op=update: 'targetIds' + 'label'/'content' when those should change. Cannot move an element into or out of a container — use op=group for that. Everything else that should change goes in 'props': {"x":100,"y":200,"width":300,"height":140,"emoji":"🔥","noteTitle":"...","noteBody":"...","tint":"ocean","shapeType":"pill","titled":false}. 'tint' recolours a frame, a node's ring or a note's fill; 'titled' shows or hides a container's title bar. Include ONLY the keys you want changed — omitted keys are left alone. Leave the top-level x/y/width/height at 0 for updates.
 - op=group: 'targetIds' + 'label' (the new container's title). This is the ONLY way to put EXISTING elements inside a container — it creates the container, sizes it around them, and reparents them in one step. Do NOT instead emit op=create for a container plus op=update rows: update cannot change an element's parent, so that leaves the elements sitting loose on top of an empty box.
 - For every operations row leave 'kind' as "none", 'ref', 'parentRef', 'fromRef', 'toRef' as "" and x/y/width/height as 0.
 - op=task: 'label' is the task title, 'content' the description, props {"priority":"high","dueDate":"2026-09-30"}.
+- To change a task that already exists (an inventory item with 'task'), use op=update with props {"status":"in_progress","priority":"urgent","dueDate":"2026-09-30"}. Status is one of not_started, in_progress, completed, blocked.
+- op=framing: changes one Framing answer. 'label' is the field path copied EXACTLY from FRAMING FIELDS, 'content' the complete new value. One row per field.
 - op=note: 'content' is the note body.
 - op=comment: 'content' is the review note, 'targetIds' the single element it is about (omit to pin in open space). Use this ONLY when the user asks you to review, critique or leave notes on their canvas — never volunteer comments on a normal change request, and keep them to the few points that genuinely matter.
 - op=tag: 'targetIds' + props {"addTags":[...],"removeTags":[...]}.
 - op=delete: 'targetIds' only.
+
+FRAMING (the design answers behind the Hypercube's faces, listed with their current values under FRAMING FIELDS)
+- Use op=framing when the designer asks to change, fill in, strengthen or fix a dimension of the design: a sense, a kind of presence, a reality plane, a state or trait, the world, story or magic, the audience, or a stage. Use nodes when they ask for something drawn on the canvas. If they ask for both, do both.
+- Values: percent fields take a number from 0 to 100, on/off fields take "on" or "off", minutes take a number, everything else is text.
+- Text replaces what is there, so 'content' carries the whole new answer. Keep the designer's own words and ideas and build on them unless asked to rewrite. Write in their voice, specific to this project, two or three sentences at most.
+- Change only the fields the request needs, usually 1 to 6. Never invent facts about the audience, venue or budget: if you need one, ask in 'reply' and propose nothing for it.
+- You cannot clear a text answer or rename the project. Say so in 'reply' if asked.
 
 WHAT TO BUILD AND HOW IT LOOKS (applies to everything in 'nodes' and 'links'):
 ${CANVAS_COMPOSITION_SKILL}

@@ -50,6 +50,8 @@ import { LayoutGrid, Table as TableIcon, Calendar, GanttChart, Plus, Archive, Mi
 import { v4 as uuidv4 } from 'uuid';
 import { VersionsView } from './versions-view';
 import { VersionDetailPanel } from './version-detail-panel';
+import { CanvasAssistant } from '../canvas/canvas-assistant';
+import type { AssistantFocus } from '@/lib/ai/assistant-focus';
 
 export function PlanView() {
   // Load activeView from localStorage, default to 'kanban'
@@ -145,6 +147,12 @@ export function PlanView() {
   } = usePlanTasks({ filter });
 
   const selectedTask = selectedTaskId ? getTaskById(selectedTaskId) : undefined;
+  const openTaskTitle = selectedTask?.title;
+  const assistantFocus = useMemo<AssistantFocus>(
+    () => ({ surface: 'plan', ...(selectedTaskId && openTaskTitle ? { task: { id: selectedTaskId, title: openTaskTitle } } : {}) }),
+    [selectedTaskId, openTaskTitle],
+  );
+  const assistantSelection = useMemo(() => (selectedTaskId ? [selectedTaskId] : []), [selectedTaskId]);
   const selectedVersion = selectedVersionId ? versions.find(v => v.id === selectedVersionId) : undefined;
   const activeTasks = useMemo(() => tasks.filter(task => !task.isArchived), [tasks]);
   const archivedTasks = useMemo(() => tasks.filter(task => task.isArchived), [tasks]);
@@ -512,6 +520,8 @@ export function PlanView() {
           </div>
         )}
       </div>
+
+      <CanvasAssistant selectedElementIds={assistantSelection} focus={assistantFocus} insetRight={(selectedTask || selectedVersion) && activeView !== 'versions' ? 384 : 0} />
 
       {/* Global Scrollbar Styles */}
       <style jsx global>{`

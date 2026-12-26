@@ -136,6 +136,17 @@ export const DEFAULT_STAGE_PRESENCE_TYPES: StagePresenceTypes = {
   active: 0,
 };
 
+// Which senses a stage uses, and how strongly
+export type StageSensoryDomains = Record<SensoryDomainCode, number>; // 0-100 each
+
+export const DEFAULT_STAGE_SENSORY_DOMAINS: StageSensoryDomains = {
+  visual: 0,
+  auditory: 0,
+  olfactory: 0,
+  gustatory: 0,
+  haptic: 0,
+};
+
 // Legacy interface (kept for backwards compatibility)
 export interface ExperienceFlowStage {
   code: ExperienceFlowStageCode;
@@ -157,6 +168,7 @@ export interface ExperienceFlowStageV2 {
   designIntent: string;
   estimatedMinutes: number | null;
   realityPlanes?: Record<RealityPlaneCode, boolean>;
+  sensoryDomains?: StageSensoryDomains; // absent = not decided for this stage yet
 }
 
 export const DEFAULT_EXPERIENCE_FLOW_STAGES: ExperienceFlowStageV2[] = [

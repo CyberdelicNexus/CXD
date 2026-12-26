@@ -79,7 +79,7 @@ export const EDGE_NESTED_FIELDS = ['style', 'label', 'bend'] as const;
 export const STAGE_YTEXT_FIELDS = ['name', 'narrativeNotes', 'designIntent'] as const;
 
 // Experience flow stage fields that are nested Y.Map
-export const STAGE_NESTED_FIELDS = ['engagementDistribution', 'presenceTypes', 'realityPlanes'] as const;
+export const STAGE_NESTED_FIELDS = ['engagementDistribution', 'presenceTypes', 'realityPlanes', 'sensoryDomains'] as const;
 
 // Reality plane V2 fields that use Y.Text
 export const REALITY_PLANE_V2_YTEXT_FIELDS = ['interfaceModality'] as const;

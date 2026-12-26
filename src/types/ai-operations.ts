@@ -3,6 +3,7 @@
 
 import type { CanvasElement, CanvasEdge, HypercubeFaceTag } from "@/types/canvas-elements";
 import type { ExtractedTask } from "@/lib/ai/ai-response-classifier";
+import type { FramingEdit } from "@/lib/framing/framing-fields";
 
 // ─── Inventory (client → server): the model's view of the canvas ────
 
@@ -19,6 +20,8 @@ export interface CanvasInventoryItem {
   containerId?: string;
   tags?: string[];
   selected?: boolean;
+  /** Present on Plan tasks. */
+  task?: { status?: string; priority?: string; dueDate?: string };
 }
 
 export interface CanvasInventory {
@@ -34,7 +37,7 @@ export interface CanvasInventory {
 
 export interface ProposalRow {
   rowId: string;
-  kind: "create" | "update" | "delete" | "tag" | "group" | "connect" | "task" | "note" | "comment";
+  kind: "create" | "update" | "delete" | "tag" | "group" | "connect" | "task" | "note" | "comment" | "framing";
   summary: string;
   destructive: boolean;
 }
@@ -55,6 +58,12 @@ export interface UpdatePatch {
   shapeType?: string;
   /** Containers: hide the title bar so the container is a bare outline frame. */
   hideLabel?: boolean;
+  /** Plan tasks only. */
+  task?: {
+    status?: "not_started" | "in_progress" | "completed" | "blocked";
+    priority?: "low" | "medium" | "high" | "urgent";
+    dueDate?: string;
+  };
 }
 
 export type SemanticOp =
@@ -67,7 +76,9 @@ export type SemanticOp =
   | { rowId: string; kind: "note"; content: string }
   /** A review pin. `anchorId` is the element being commented on; without one
    *  the comment lands in open canvas space. */
-  | { rowId: string; kind: "comment"; content: string; anchorId?: string };
+  | { rowId: string; kind: "comment"; content: string; anchorId?: string }
+  /** A change to a Framing answer. */
+  | { rowId: string; kind: "framing"; edit: FramingEdit };
 
 export interface SanitizedProposal {
   /** 1-3 sentence model explanation, displayed above the rows */

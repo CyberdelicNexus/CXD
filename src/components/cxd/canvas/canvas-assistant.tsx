@@ -1,22 +1,28 @@
 "use client";
 
-// Canvas Assistant: floating launcher (bottom-right, CXD logo inside an
-// animated gradient ring) plus the docked AIChatPanel in canvas mode.
+// The assistant's floating launcher (bottom-right, CXD logo inside an animated
+// gradient ring) plus the docked AIChatPanel. Used in Canvas and Plan, which
+// share one conversation; the Map has the same assistant built into its layout.
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AIChatPanel } from "./ai-chat-panel";
 import { useCXDStore } from "@/store/cxd-store";
 import { useAssistantActive } from "@/lib/ai/assistant-build";
+import type { AssistantFocus } from "@/lib/ai/assistant-focus";
 import { cn } from "@/lib/utils";
 
 const CANVAS_ASSISTANT_HUE = 265;
 
 interface CanvasAssistantProps {
   selectedElementIds: string[];
+  /** Must keep its identity between renders. Absent on the Canvas. */
+  focus?: AssistantFocus;
+  /** Width of a panel on the right edge to stay clear of. */
+  insetRight?: number;
 }
 
-export function CanvasAssistant({ selectedElementIds }: CanvasAssistantProps) {
+export function CanvasAssistant({ selectedElementIds, focus, insetRight = 0 }: CanvasAssistantProps) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const projectId = useCXDStore((s) => s.currentProjectId);
@@ -52,19 +58,19 @@ export function CanvasAssistant({ selectedElementIds }: CanvasAssistantProps) {
   return createPortal(
     // z sits above canvas chrome (toolkits, inbox) but below modals/expanded
     // chat (z-[120]). The layer is click-through except for its two children.
-    <div className="fixed inset-0 z-[80] pointer-events-none">
+    <div className="fixed inset-y-0 left-0 z-[80] pointer-events-none transition-[right] duration-200" style={{ right: insetRight }}>
       {open && (
         <div className="pointer-events-auto absolute bottom-20 right-3 w-[420px] max-w-[calc(100vw-24px)]">
           <AIChatPanel
             faceKey="canvas"
             projectId={projectId}
             accentHue={CANVAS_ASSISTANT_HUE}
-            faceName="Canvas Assistant"
-            semanticRole="Acts on your canvas, inbox, and plan"
+            faceName="Cyberdelic Assistant"
+            semanticRole="Acts on your canvas, plan and Framing"
             faceGlyph={null}
             sizeVariant="assistant"
             onClose={() => setOpen(false)}
-            canvasOps={{ selectedElementIds }}
+            canvasOps={{ selectedElementIds, focus }}
           />
         </div>
       )}
@@ -84,7 +90,7 @@ export function CanvasAssistant({ selectedElementIds }: CanvasAssistantProps) {
           "pointer-events-auto absolute bottom-6 right-2 w-12 h-12 rounded-full flex items-center justify-center",
           "transition-transform hover:scale-105 active:scale-95",
         )}
-        title={open ? "Close Canvas Assistant" : "Canvas Assistant"}
+        title={open ? "Close Cyberdelic Assistant" : "Cyberdelic Assistant"}
         style={{
           background: "hsl(var(--card) / 0.95)",
           boxShadow: working

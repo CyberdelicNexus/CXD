@@ -167,7 +167,7 @@ export function FrameworkDetailDialog({
               <div className="rounded-lg border border-white/10 bg-black/30 p-3">
                 <TemplateMiniPreview template={template} className="w-full h-28" />
               </div>
-              <p className="text-xs text-white/50 mt-3 leading-relaxed">{template.description}. Step cards along the top mirror the steps here, and the Canvas Assistant coaches inside this method.</p>
+              <p className="text-xs text-white/50 mt-3 leading-relaxed">{template.description}. Step cards along the top mirror the steps here, and the Cyberdelic Assistant coaches inside this method.</p>
             </aside>
           </div>
         </div>

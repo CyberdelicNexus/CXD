@@ -24,7 +24,10 @@ check('an untouched project scores 0 on every face', Object.values(blank).every(
 check('an untouched project has no undeserved state', Object.values(blank).every((f) => f.state === 'undeveloped'), blank);
 const touched = fresh();
 touched.presenceTypes = { ...touched.presenceTypes, mental: 80 };
-check('moving one presence slider counts as an answer', calculateFaceIntensities(touched, []).presence.completion === 1);
+check('moving one presence slider counts as one answer of six', Math.abs(calculateFaceIntensities(touched, []).presence.completion - 1 / 6) < 1e-9);
+const heard = fresh();
+heard.sensoryDomains = { ...heard.sensoryDomains, haptic: 40 };
+check('moving one sense counts as one answer of five', Math.abs(calculateFaceIntensities(heard, []).sensoryDomains.completion - 1 / 5) < 1e-9);
 
 // Tagged work counts
 const at = (n: number) => calculateFaceIntensities(fresh(), tagged('State Mapping', n)).stateMapping;

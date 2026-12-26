@@ -101,8 +101,11 @@ function calculateCoherenceFromTagged(taggedCount: number): number {
 const DEFAULT_SENSORY = { visual: 50, auditory: 50, olfactory: 0, gustatory: 0, haptic: 0 };
 const DEFAULT_PRESENCE = { mental: 50, emotional: 50, social: 50, embodied: 50, environmental: 50, active: 50 };
 
-function matchesDefaults(values: Record<string, any>, defaults: Record<string, number>): boolean {
-  return Object.entries(defaults).every(([key, value]) => (values[key] ?? 0) === value);
+/** Sliders in use that were moved from where they started, so each one counts when it is set. */
+function answeredSliders(values: Record<string, any>, defaults: Record<string, number>): number[] {
+  return Object.entries(values)
+    .filter(([key, value]) => typeof value === 'number' && value > 0 && value !== defaults[key])
+    .map(([, value]) => value as number);
 }
 
 /** Tagged work closes part of the gap Framing leaves open. It never lowers a score. */
@@ -168,7 +171,7 @@ export function calculateFaceIntensities(project: CXDProject, elements: CanvasEl
   // Sensory Domains
   const domains = project.sensoryDomains || {};
   const domainValues = Object.values(domains) as number[];
-  const activeDomainCount = matchesDefaults(domains, DEFAULT_SENSORY) ? 0 : domainValues.filter((v) => v > 0).length;
+  const activeDomainCount = answeredSliders(domains, DEFAULT_SENSORY).length;
   const avgDomain = domainValues.length > 0 ? domainValues.reduce((sum, v) => sum + v, 0) / domainValues.length : 0;
   // Coherence from the coefficient of variation: an even balance reads as 1.
   let sensoryCoherence: number = INTENSITY_CONFIG.BASE_COHERENCE;
@@ -179,9 +182,7 @@ export function calculateFaceIntensities(project: CXDProject, elements: CanvasEl
 
   // Presence Types
   const presence = project.presenceTypes || {};
-  const presenceValues = matchesDefaults(presence, DEFAULT_PRESENCE)
-    ? []
-    : (Object.values(presence) as number[]).filter((v) => v > 0);
+  const presenceValues = answeredSliders(presence, DEFAULT_PRESENCE);
   const avgPresence = presenceValues.length > 0 ? presenceValues.reduce((sum, v) => sum + v, 0) / presenceValues.length : 0;
 
   // Text faces

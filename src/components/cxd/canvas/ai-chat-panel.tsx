@@ -38,6 +38,7 @@ import { getFullProjectContext } from "@/utils/ai-context-aggregator";
 import { creditCostFor } from "@/lib/ai-credit-config";
 import { tidyLayout, connectInOrder } from "@/lib/ai/canvas-tools";
 import { setAssistantThinking } from "@/lib/ai/assistant-build";
+import { describeFocus, focusLabel, type AssistantFocus } from "@/lib/ai/assistant-focus";
 import {
   allDiagramForms, describeStyle, explicitForm, fetchFormOptions, isDrawRequest, needsFormChoice,
   projectStarters, readAssistantPrefs, reworksSelection, suggestForms, writeAssistantPrefs,
@@ -190,8 +191,18 @@ interface AIChatPanelProps {
   sizeVariant?: "default" | "assistant";
   /** Called when a history entry from a different face is clicked */
   onNavigateToFace?: (faceKey: string) => void;
-  /** Canvas assistant: enables the direct-manipulation (operations) path */
-  canvasOps?: { selectedElementIds: string[] };
+  /** The assistant: enables proposing changes. `focus` says where it was opened from (Canvas when absent). */
+  canvasOps?: { selectedElementIds: string[]; focus?: AssistantFocus };
+  /** A change request made elsewhere on the screen (an insight's Fix button), run once. */
+  changeRequest?: AssistantChangeRequest;
+  onChangeRequestTaken?: () => void;
+}
+
+export interface AssistantChangeRequest {
+  id: string;
+  /** What the card says was asked. */
+  label: string;
+  instruction: string;
 }
 
 export function AIChatPanel({
@@ -211,7 +222,11 @@ export function AIChatPanel({
   sizeVariant = "default",
   onNavigateToFace,
   canvasOps,
+  changeRequest,
+  onChangeRequestTaken,
 }: AIChatPanelProps) {
+  const focus = canvasOps?.focus;
+  const onCanvas = !focus || focus.surface === "canvas";
   const [isFocused, setIsFocused] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -282,8 +297,8 @@ export function AIChatPanel({
   }, [selectedIdsKey]);
 
   const extraContext = useMemo(
-    () => (canvasSelection ? { canvasSelection } : undefined),
-    [canvasSelection],
+    () => ({ ...(canvasSelection ? { canvasSelection } : {}), ...(describeFocus(focus) ? { focus: describeFocus(focus) } : {}) }),
+    [canvasSelection, focus],
   );
 
   const {
@@ -313,7 +328,10 @@ export function AIChatPanel({
     selectedElementIds: canvasOps?.selectedElementIds ?? [],
     styleNote: prefs.style,
     projectId,
+    focus,
+    threadKey: faceKey,
   });
+  const proposals = ops.proposals.filter((p) => p.threadKey === faceKey);
   const [pendingDraw, setPendingDraw] = useState<PendingDraw | null>(null);
   // Read through refs by the routing callbacks, which are created before the
   // selection helpers further down.
@@ -387,6 +405,14 @@ export function AIChatPanel({
   const routeCanvasText = useCallback(
     (text: string) => {
       setPendingDraw(null);
+      // Away from the Canvas most changes are to the design itself, so the
+      // question "which diagram form?" is only asked for an outright drawing.
+      if (!onCanvas && !isDrawRequest(text)) {
+        void ops.propose(text).then((outcome) => {
+          if (outcome !== "proposed") sendMessage(text);
+        });
+        return;
+      }
       if (reworksSelection(text, selectionIdsRef.current.length)) {
         const ids = selectionIdsRef.current;
         const { elements } = liveCanvasRef.current();
@@ -400,8 +426,25 @@ export function AIChatPanel({
       }
       requestDraw(text, { fallbackToChat: true });
     },
-    [requestDraw],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [requestDraw, onCanvas, ops.propose, sendMessage],
   );
+
+  // A request from outside the panel waits its turn, runs once, and answers in
+  // the chat when the model has nothing to propose.
+  const takenRequestRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!changeRequest || ops.isProposing || isStreaming || takenRequestRef.current === changeRequest.id) return;
+    takenRequestRef.current = changeRequest.id;
+    const { instruction, label } = changeRequest;
+    onChangeRequestTaken?.();
+    setPendingDraw(null);
+    ops.clearProposeError();
+    void ops.propose(instruction, { label }).then((outcome) => {
+      if (outcome === "empty") sendMessage(label);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changeRequest, ops.isProposing, isStreaming]);
   const pickForm = useCallback(
     (form: FormId | null) => {
       const draw = pendingDraw;
@@ -512,7 +555,7 @@ export function AIChatPanel({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isStreaming, ops.isProposing, requestDraw, sendMessage, setInput],
+    [isStreaming, ops.isProposing, routeCanvasText, sendMessage, setInput],
   );
   // Selection tools. Both free ones run locally with no model call.
   const selectionIds = canvasOps?.selectedElementIds ?? [];
@@ -530,12 +573,13 @@ export function AIChatPanel({
   // Starting points built from this project's own framing and canvas.
   const projectStarterPrompts = useMemo(() => {
     if (!canvasOps) return [];
+    if (!onCanvas) return [];
     const project = useCXDStore.getState().getCurrentProject();
     if (!project) return projectStarters(null, selectionIds.length);
     const { elements, edges } = liveCanvas();
     return projectStarters(getFullProjectContext(project, elements, edges), selectionIds.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, selectedIdsKey, !!canvasOps]);
+  }, [projectId, selectedIdsKey, !!canvasOps, onCanvas]);
 
   // Auto-scroll when new messages arrive or streaming
   // The first pass (opening the panel with existing history) jumps straight to
@@ -544,7 +588,7 @@ export function AIChatPanel({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: hasAutoScrolledRef.current ? "smooth" : "auto" });
     if (messages.length > 0) hasAutoScrolledRef.current = true;
-  }, [messages, isStreaming]);
+  }, [messages, isStreaming, proposals.length, ops.isProposing]);
 
   // Layer 2: Populate input from enriched insight context
   useEffect(() => {
@@ -613,7 +657,7 @@ export function AIChatPanel({
       }
       handleSubmit(e);
     },
-    [handleSubmit, isStreaming, input, canvasOps, actMode, ops, requestDraw, setInput],
+    [handleSubmit, isStreaming, input, canvasOps, actMode, ops, routeCanvasText, setInput],
   );
 
   /** Submit a prompt chip through the same routing as typed text. */
@@ -627,7 +671,7 @@ export function AIChatPanel({
       }
       sendMessage(text);
     },
-    [isStreaming, ops, canvasOps, actMode, requestDraw, sendMessage],
+    [isStreaming, ops, canvasOps, actMode, routeCanvasText, sendMessage],
   );
 
   const handleNewSession = useCallback(async () => {
@@ -683,7 +727,7 @@ export function AIChatPanel({
               {canvasOps ? (
                 <span
                   className="flex-shrink-0 rounded-full border border-violet-400/40 bg-violet-500/15 px-1.5 py-px text-[9px] font-medium uppercase tracking-wide text-violet-200"
-                  title="The Canvas Assistant is in beta. Rate its results with the thumbs on each card: that is what trains it."
+                  title="The assistant is in beta. Rate its results with the thumbs on each card: that is what trains it."
                 >
                   Beta
                 </span>
@@ -692,7 +736,7 @@ export function AIChatPanel({
               )}
             </h2>
             <p className="text-[10px] text-muted-foreground truncate">
-              {semanticRole}
+              {onCanvas ? semanticRole : focus?.stage ? `${semanticRole} · ${focus.stage.name}` : semanticRole}
             </p>
           </div>
         </div>
@@ -710,8 +754,8 @@ export function AIChatPanel({
               )}
               title={
                 actMode
-                  ? "Act on canvas: ON — every message proposes changes"
-                  : "Act on canvas: auto — detected from your wording"
+                  ? "Make changes: ON. Every message proposes changes"
+                  : "Make changes: auto, detected from your wording"
               }
             >
               <Wand2 className="w-3.5 h-3.5" />
@@ -836,16 +880,18 @@ export function AIChatPanel({
               <div className="flex items-center justify-center h-full">
                 <Loader2 className="w-5 h-5 animate-spin text-muted-foreground/50" />
               </div>
-            ) : canvasOps && messages.length === 0 && ops.proposals.length === 0 && !ops.isProposing && !pendingDraw && !choosingForm ? (
+            ) : canvasOps && messages.length === 0 && proposals.length === 0 && !ops.isProposing && !pendingDraw && !choosingForm ? (
               <AssistantHome
-                starters={projectStarterPrompts}
+                focus={focus}
+                note={faceSummary}
+                starters={onCanvas ? projectStarterPrompts : availableQuestions}
                 canvasCost={drawCost}
                 chatCost={chatCost}
                 selectionCount={selectionIds.length}
                 disabled={isStreaming}
                 onRun={runQuickAction}
               />
-            ) : messages.length === 0 && ops.proposals.length === 0 && !ops.isProposing && !pendingDraw && !choosingForm ? (
+            ) : messages.length === 0 && proposals.length === 0 && !ops.isProposing && !pendingDraw && !choosingForm ? (
               <div className="flex flex-col items-center justify-center h-full text-center py-6">
                 <MessageSquare
                   className="w-10 h-10 mb-3"
@@ -982,7 +1028,7 @@ export function AIChatPanel({
                   </div>
                 )}
 
-                {canvasOps && ops.proposals.map((entry) => (
+                {canvasOps && proposals.map((entry) => (
                   <CanvasOperationsPreview
                     key={entry.id}
                     entry={entry}
@@ -991,6 +1037,8 @@ export function AIChatPanel({
                     onRefine={ops.isProposing ? undefined : refineBuild}
                     onChangeForm={ops.isProposing ? undefined : changeBuildForm}
                     onRate={rateResult}
+                    onUndoFraming={ops.undoFraming}
+                    onShowOnCanvas={onCanvas ? undefined : ops.showOnCanvas}
                   />
                 ))}
                 {canvasOps && pendingDraw && !ops.isProposing && (
@@ -1021,7 +1069,7 @@ export function AIChatPanel({
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300" />
                       {/* One model call with no stages to report, so the honest signal is the clock. */}
                       <span className="text-xs text-muted-foreground">
-                        Designing it for your canvas · {ops.elapsedSeconds}s
+                        {onCanvas ? "Designing it for your canvas" : "Working out the changes"} · {ops.elapsedSeconds}s
                         {ops.elapsedSeconds >= 8 && <span className="text-muted-foreground/60"> (usually 15 to 40)</span>}
                       </span>
                     </div>
@@ -1178,7 +1226,13 @@ export function AIChatPanel({
                   }
                 }}
                 placeholder={
-                  isGeneral
+                  canvasOps && !onCanvas
+                    ? focus?.surface === "plan"
+                      ? "Ask, or say what to change in your plan..."
+                      : `Ask, or say what to change${focusLabel(focus) ? ` in ${focusLabel(focus)}` : ""}...`
+                    : canvasOps
+                    ? "Ask, or say what to change..."
+                    : isGeneral
                     ? "Ask about your experience design..."
                     : faceKey === "core"
                       ? "Ask about core integration..."

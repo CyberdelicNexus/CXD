@@ -51,11 +51,21 @@ import NextImage from "next/image";
 import { v4 as uuidv4 } from "uuid";
 import { useCXDStore } from "@/store/cxd-store";
 import type { FreeformElement } from "@/types/canvas-elements";
+import type { ExperienceFlowStageV2 } from "@/types/cxd-schema";
 import { cn, extractCenterColor, hexToRgba } from "@/lib/utils";
 import { DiagnosticPanelRedesign } from "./diagnostic-panel-redesign";
-import { AIChatPanel } from "./ai-chat-panel";
+import { AIChatPanel, type AssistantChangeRequest } from "./ai-chat-panel";
 import { ERDGenerator } from "./erd-generator";
 import { generateDiagnostics, calculateFaceIntensities } from "@/utils/diagnostic-engine";
+import { calculateStageFaces, type StageFace, type StageFaceId } from "@/utils/stage-scoring";
+import { fixInstruction, fixLabel, insightFace, insightTask } from "@/lib/insight-actions";
+import { createTasksFromAI } from "@/lib/ai/task-creation-service";
+import type { AssistantFocus } from "@/lib/ai/assistant-focus";
+import { creditCostFor } from "@/lib/ai-credit-config";
+import { useAICredits } from "@/hooks/use-ai-credits";
+import { useCollaborationContext } from "@/contexts/collaboration-context";
+import { StageScrubber } from "./stage-scrubber";
+import { StageCard } from "./stage-card";
 import { ShimmerGrid } from "@/components/ui/shimmer-grid";
 import type { EnrichedDiagnostic } from "@/types/diagnostics";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -101,6 +111,9 @@ import type { EdgeInsight, EdgeInsightMode } from "@/lib/ai/edge-insight";
 // - When Core selected: highlight only inner cube, no face highlights
 // - Rotation, highlighting, and minimap state always consistent
 type InteractionMode = "default" | "explore";
+
+const NO_SELECTION: string[] = [];
+const NO_STAGES: ExperienceFlowStageV2[] = [];
 
 const SECTION_TO_TAG: Record<string, HypercubeFaceTag> = {
   realityPlanes: "Reality Planes",
@@ -675,6 +688,28 @@ export function Hypercube3D({
     };
   }, [faceVisuals]);
 
+  // Looking at one stage: the four faces that are set per stage show that
+  // stage; states and traits belong to the whole experience and stay put.
+  const stages: ExperienceFlowStageV2[] = project?.experienceFlowStages || NO_STAGES;
+  const [pickedStageId, setSelectedStageId] = useState<string | null>(null);
+  const selectedStage = stages.find((s) => s.id === pickedStageId) ?? null;
+  const stageFaces = useMemo(
+    () => Object.fromEntries(stages.map((s) => [s.id, calculateStageFaces(project, s.id)!])) as Record<string, Record<StageFaceId, StageFace>>,
+    [project, stages],
+  );
+  const activeStageFaces = selectedStage ? stageFaces[selectedStage.id] : null;
+  const shownVisuals = useMemo(() => {
+    if (!activeStageFaces) return faceVisuals;
+    const shown = { ...faceVisuals };
+    (Object.entries(activeStageFaces) as [StageFaceId, StageFace][]).forEach(([faceId, face]) => {
+      shown[faceId] = toFaceVisual(
+        { completion: face.strength, coherence: 1, elementCount: faceVisuals[faceId].elementCount, state: face.strength > 0 ? "active" : "undeveloped" },
+        faceId,
+      );
+    });
+    return shown;
+  }, [activeStageFaces, faceVisuals]);
+
   const handleFaceReference = useCallback((faceId: string) => {
     const faceIndex = CUBE_FACES.findIndex((f) => f.id === faceId);
     if (faceIndex !== -1) {
@@ -811,6 +846,52 @@ export function Hypercube3D({
     setIsCoreSelected(false);
     setIsGeneralChatActive(true);
   }, []);
+
+  // The assistant's view of where the designer is looking.
+  const focusFaceId = focusedFaceIndex !== null ? CUBE_FACES[focusedFaceIndex].id : undefined;
+  const focusStageId = selectedStage?.id;
+  const focusStageName = selectedStage?.name;
+  const assistantOps = useMemo(() => {
+    const focus: AssistantFocus = {
+      surface: "map",
+      ...(focusFaceId ? { faceId: focusFaceId } : {}),
+      ...(focusStageId ? { stage: { id: focusStageId, name: focusStageName || "Stage" } } : {}),
+    };
+    return { selectedElementIds: NO_SELECTION, focus };
+  }, [focusFaceId, focusStageId, focusStageName]);
+
+  // Insight buttons: a proposal from the assistant, or a task in Plan.
+  const { selectedModel } = useAICredits();
+  const { syncAddElement } = useCollaborationContext();
+  const [changeRequest, setChangeRequest] = useState<AssistantChangeRequest | undefined>();
+  const handleFixInsight = useCallback((diagnostic: EnrichedDiagnostic) => {
+    // Insights read the whole experience, so the fix does too.
+    setSelectedStageId(null);
+    const faceIndex = CUBE_FACES.findIndex((f) => f.id === insightFace(diagnostic));
+    if (faceIndex !== -1) selectFace(faceIndex);
+    else openGeneralChat();
+    setChangeRequest({ id: uuidv4(), label: `${fixLabel(diagnostic)}: ${diagnostic.message}`, instruction: fixInstruction(diagnostic) });
+  }, [selectFace, openGeneralChat]);
+  const handleAddInsightTask = useCallback((diagnostic: EnrichedDiagnostic) => {
+    void createTasksFromAI([insightTask(diagnostic)], { chatMessageId: "map-insight", sourceInsightId: diagnostic.id }, syncAddElement);
+  }, [syncAddElement]);
+  // Read from the tasks themselves, so the card still knows after a reload or
+  // when a teammate added it, and offers the button again once it is done.
+  const taskedInsightIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const el of project?.canvasLayout?.elements || []) {
+      const meta = el.taskMetadata;
+      const source = meta?.customProperties?.source;
+      if (typeof source !== "string" || meta.isArchived || meta.status === "completed") continue;
+      try {
+        const id = JSON.parse(source).sourceInsightId;
+        if (typeof id === "string") ids.add(id);
+      } catch {
+        // Not provenance this view wrote.
+      }
+    }
+    return ids;
+  }, [project]);
 
   // Handle question chip click - send question to chat with diagnostic context
   const handleSendQuestionToChat = useCallback((question: string, diagnostic: EnrichedDiagnostic) => {
@@ -1553,6 +1634,10 @@ export function Hypercube3D({
         onSendQuestionToChat={handleSendQuestionToChat}
         onGenerateQuestions={handleGenerateQuestions}
         onGeneratedQuestionClick={handleGeneratedQuestionClick}
+        onFix={handleFixInsight}
+        fixCost={creditCostFor("canvasOperations", String(selectedModel || "gemini"))}
+        onAddTask={handleAddInsightTask}
+        taskedInsightIds={taskedInsightIds}
         isOpen={isPanelOpen && hasSelection}
         onToggle={() => setIsPanelOpen(!isPanelOpen)}
       />
@@ -1586,7 +1671,7 @@ export function Hypercube3D({
           isCoreSelected={isCoreSelected}
           selectedEdgeIndex={selectedEdgeIndex}
           resonance={resonance}
-          faceVisuals={faceVisuals}
+          faceVisuals={interactionMode === "explore" ? faceVisuals : shownVisuals}
           onSelectEdge={selectEdge}
         />
 
@@ -1640,7 +1725,9 @@ export function Hypercube3D({
                     <p className="text-sm leading-relaxed text-white/65">{blurb?.impact}</p>
                   </div>
                   <p className="mt-4 text-[11px] text-white/45">
-                    {Math.round(faceVisuals[face.id].completion * 100)}% developed · {count > 0 ? `${count} tagged element${count === 1 ? "" : "s"}` : "nothing tagged yet"}
+                    {selectedStage && activeStageFaces?.[face.id as StageFaceId]
+                      ? `${selectedStage.name}: ${activeStageFaces[face.id as StageFaceId].summary}`
+                      : `${Math.round(faceVisuals[face.id].completion * 100)}% developed`} · {count > 0 ? `${count} tagged element${count === 1 ? "" : "s"}` : "nothing tagged yet"}
                   </p>
                 </div>
               </motion.div>
@@ -1648,6 +1735,34 @@ export function Hypercube3D({
             );
           })()}
         </AnimatePresence>
+
+        {/* The selected stage takes the hover card's place while no face is hovered. */}
+        {isDefaultView && previewFace === null && selectedStage && activeStageFaces && (
+          <div
+            className="hypercube-ui-panel chat-scrollbar absolute z-20 top-1/2 max-h-[calc(100%-96px)] -translate-y-1/2 overflow-y-auto"
+            style={{ left: `calc(50% + ${Math.round(cubePosition.scale * 122 + 120)}px)`, width: "clamp(230px, calc(50% - 340px), 300px)" }}
+          >
+            <StageCard
+              stage={selectedStage}
+              faces={activeStageFaces}
+              onClose={() => setSelectedStageId(null)}
+              onAskAssistant={openGeneralChat}
+            />
+          </div>
+        )}
+
+        {interactionMode === "default" && stages.length > 0 && (
+          <div
+            className={cn(
+              "hypercube-ui-panel pointer-events-none absolute bottom-2 right-4 z-30 flex justify-center",
+              isPanelOpen && hasSelection ? "left-[340px]" : "left-4",
+            )}
+          >
+            <div className="pointer-events-auto min-w-0 max-w-full">
+              <StageScrubber stages={stages} faces={stageFaces} selectedId={selectedStage?.id ?? null} onSelect={setSelectedStageId} />
+            </div>
+          </div>
+        )}
 
         {/* Default view: Hypercube Intelligence + Explore, side by side above the cube */}
         {isDefaultView && (
@@ -1697,7 +1812,7 @@ export function Hypercube3D({
             const isFocused = focusedFaceIndex === index;
             const isDimmed =
               (focusedFaceIndex !== null && focusedFaceIndex !== index) || isGeneralChatActive;
-            const intensity = faceVisuals[face.id];
+            const intensity = shownVisuals[face.id];
 
             const { hue, satBase, lightBase } = face.tint;
             // Clamp visual drivers so unusual data values do not distort button colors.
@@ -1986,6 +2101,8 @@ export function Hypercube3D({
             "hypercube-ui-panel absolute bottom-4 z-10 text-xs text-muted-foreground/60",
             // Clear of the insights drawer when it is open
             isPanelOpen && hasSelection ? "left-[340px]" : "left-4",
+            // The stage bar has this row; the hint shows only where both fit.
+            interactionMode === "default" && stages.length > 0 && (hasSelection ? "hidden" : "hidden 2xl:block"),
           )}
         >
           <div className="flex items-center gap-4">
@@ -2529,7 +2646,7 @@ export function Hypercube3D({
               className={cn(
                 "w-full pointer-events-none overflow-visible px-4 flex justify-center",
                 isPanelOpen
-                  ? "md:pl-[440px] md:pr-[330px] xl:pl-[460px] xl:pr-[340px]"
+                  ? "md:pl-[440px] md:pr-[330px] xl:pl-[492px] xl:pr-[340px]"
                   : "md:pl-[120px] md:pr-[330px] xl:pl-[160px] xl:pr-[340px]",
               )}
             >
@@ -2567,6 +2684,9 @@ export function Hypercube3D({
                       insightContext={pendingInsightContext}
                       onInsightConsumed={() => setPendingInsightContext(undefined)}
                       onNavigateToFace={navigateToFace}
+                      canvasOps={assistantOps}
+                      changeRequest={changeRequest}
+                      onChangeRequestTaken={() => setChangeRequest(undefined)}
                       sizeVariant={
                         isGeneralChatActive && !focusedFace && !isCoreSelected
                           ? "assistant"

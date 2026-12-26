@@ -214,6 +214,11 @@ function buildFramingContext(project: CXDProject): FramingContext {
       story: project.contextAndMeaning?.story || "",
       magic: project.contextAndMeaning?.magic || "",
     },
+    stateMapping: { ...project.stateMapping },
+    traitMapping: { ...project.traitMapping },
+    sensoryDomains: { ...project.sensoryDomains },
+    presenceTypes: { ...project.presenceTypes },
+    realityPlanes: (project.realityPlanesV2 || []).map((p) => ({ code: p.code, enabled: p.enabled, interfaceModality: p.interfaceModality || "" })),
     experienceFlow: {
       description: project.experienceFlowDescription || "",
       stages: stages.map((s) => ({
@@ -224,6 +229,7 @@ function buildFramingContext(project: CXDProject): FramingContext {
         engagementDistribution: { ...s.engagementDistribution },
         presenceTypes: { ...s.presenceTypes },
         realityPlanes: (s.realityPlanes || {}) as Record<string, boolean>,
+        ...(s.sensoryDomains ? { sensoryDomains: { ...s.sensoryDomains } } : {}),
       })),
     },
   };
@@ -369,6 +375,17 @@ function buildPlanContext(elements: CanvasElement[]): PlanContext {
 const INVENTORY_CAP = 150;
 const CONNECTION_CAP = 200;
 
+/** Status, priority and due date of an element that is a Plan task. */
+function taskSummary(el: CanvasElement): { status?: string; priority?: string; dueDate?: string } | undefined {
+  const meta = (el as { taskMetadata?: { isActionable?: boolean; status?: string; priority?: string; dueDate?: string } }).taskMetadata;
+  if (!meta || !(meta.isActionable || meta.status)) return undefined;
+  return {
+    status: meta.status || "not_started",
+    ...(meta.priority ? { priority: meta.priority } : {}),
+    ...(meta.dueDate ? { dueDate: meta.dueDate } : {}),
+  };
+}
+
 /**
  * Bounded, model-facing element inventory. Unlike buildCanvasContext (counts +
  * prose digest), this carries ids and geometry so the model can target specific
@@ -403,6 +420,7 @@ export function buildCanvasInventory(
     ...(el.containerId ? { containerId: el.containerId } : {}),
     ...(el.hypercubeTags && el.hypercubeTags.length > 0 ? { tags: el.hypercubeTags as string[] } : {}),
     ...(selectedSet.has(el.id) ? { selected: true } : {}),
+    ...(taskSummary(el) ? { task: taskSummary(el) } : {}),
   }));
 
   const contentIds = new Set(content.map((el) => el.id));
