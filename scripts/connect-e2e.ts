@@ -120,9 +120,9 @@ const ping = (headers: Record<string, string> = {}) => fetch(`${APP}/api/mcp`, {
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'raw', version: '1' } } }),
 });
 
-function startApp(enabled: boolean) {
+function startApp(access: string) {
   const child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(APP_PORT), '-H', '127.0.0.1'],
-    { env: { ...process.env, ...ENV, CXD_CONNECT_ENABLED: String(enabled) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    { env: { ...process.env, ...ENV, CXD_CONNECT_ACCESS: access }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (c) => { log += c; });
   child.stderr.on('data', (c) => { log += c; });
@@ -134,13 +134,31 @@ async function main() {
   await new Promise<void>((r) => supabase.listen(DB_PORT, '127.0.0.1', r));
 
   console.log('Switched off');
-  let app = startApp(false);
+  let app = startApp('');
   await app.ready();
   check((await ping()).status === 404 && (await web('/api/connect/tokens', ANA)).status === 404, 'every route answers 404');
   await app.stop();
 
-  app = startApp(true);
+  console.log('Limited to one account');
+  app = startApp(` ${ANA.toUpperCase()} , ${id(77)}`);
   await app.ready();
+  const anaKey = (await (await newKey(ANA, null)).json()).token;
+  check((await ping({ Authorization: `Bearer ${anaKey}` })).status === 200, 'the chosen account can make a key and use it');
+  check((await web('/api/connect/tokens', BEN)).status === 404 && (await newKey(BEN, null)).status === 404, 'for anyone else it looks switched off');
+  const benKey = `cxd_${'B'.repeat(43)}`;
+  db.connect_tokens.push({ id: id(98), user_id: BEN, scope: 'read', project_ids: null, last_used_at: null, revoked_at: null,
+    expires_at: '2099-01-01T00:00:00Z', token_hash: createHash('sha256').update(benKey).digest('hex') });
+  check((await ping({ Authorization: `Bearer ${benKey}` })).status === 404, 'a key someone else already had does not work');
+  await app.stop();
+  app = startApp('true');
+  await app.ready();
+  check((await newKey(ANA, null)).status === 404 && (await ping({ Authorization: `Bearer ${anaKey}` })).status === 404, 'a value it does not know lets nobody in');
+  await app.stop();
+
+  app = startApp('everyone');
+  await app.ready();
+  check((await ping({ Authorization: `Bearer ${benKey}` })).status === 200, 'with everyone, that same key works');
+  db.connect_tokens.length = 0;
   try {
     const serve = process.argv.find((a) => a.startsWith('--serve='));
     if (serve) {

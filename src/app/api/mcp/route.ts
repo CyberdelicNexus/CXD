@@ -2,7 +2,7 @@ import * as Sentry from '@sentry/nextjs';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { getSupabaseAdmin } from '@/supabase/admin';
 import { checkBridgeRateLimit } from '@/lib/bridge/bridge-rate-limit';
-import { isConnectEnabled } from '@/lib/connect/config';
+import { canUseConnect, isConnectEnabled } from '@/lib/connect/config';
 import { authenticateConnect, type ConnectPrincipal } from '@/lib/connect/connect-auth';
 import { buildConnectServer } from '@/lib/connect/mcp-server';
 
@@ -37,6 +37,8 @@ async function serve(request: Request): Promise<Response> {
       : refuse(401, 'This CXD access key is missing, expired or no longer valid. Create one in CXD under Settings, Connect.', { 'WWW-Authenticate': 'Bearer realm="cxd"' });
   }
   const { principal } = auth;
+  // Taking an account off the list also stops the keys it already has.
+  if (!canUseConnect(principal.userId)) return refuse(404, 'Not found');
   const limit = await checkBridgeRateLimit(`connect:${principal.tokenId}`);
   if (!limit.allowed) {
     return refuse(429, 'Too many requests. Wait a moment.', { 'Retry-After': String(Math.ceil((limit.retryAfterMs ?? 60_000) / 1000)) });

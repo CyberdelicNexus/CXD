@@ -3,7 +3,7 @@ import * as Sentry from '@sentry/nextjs';
 import { createClient } from '@/supabase/server';
 import { getSupabaseAdmin } from '@/supabase/admin';
 import { isUuid, notFoundResponse } from '@/lib/admin/http';
-import { isConnectEnabled } from '@/lib/connect/config';
+import { canUseConnect, isConnectEnabled } from '@/lib/connect/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +12,7 @@ export async function DELETE(_request: Request, { params }: { params: { id: stri
   if (!isConnectEnabled() || !isUuid(params.id)) return notFoundResponse();
   const { data: { user }, error: authError } = await (await createClient()).auth.getUser();
   if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!canUseConnect(user.id)) return notFoundResponse();
 
   const { data, error } = await getSupabaseAdmin().from('connect_tokens')
     .update({ revoked_at: new Date().toISOString() })

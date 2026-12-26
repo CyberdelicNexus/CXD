@@ -76,7 +76,7 @@ const TABS = [
 export function SettingsModal({ isOpen, onClose, defaultTab = 'general' }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(defaultTab);
 
-  // Connect shows only where the deployment has it switched on (404 otherwise).
+  // Connect shows only to accounts that have it switched on (404 otherwise).
   const [connectOn, setConnectOn] = useState(false);
   React.useEffect(() => {
     if (!isOpen) return;

@@ -2,10 +2,10 @@ import { NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import { createClient } from '@/supabase/server';
 import { getSupabaseAdmin } from '@/supabase/admin';
-import { parseBody } from '@/lib/admin/http';
+import { notFoundResponse, parseBody } from '@/lib/admin/http';
 import { isBanned } from '@/lib/admin/permissions';
 import { resolveCanvasAccess } from '@/lib/canvas-permissions';
-import { isConnectEnabled } from '@/lib/connect/config';
+import { canUseConnect, isConnectEnabled } from '@/lib/connect/config';
 import { createTokenSchema, generateToken, hashToken, MAX_ACTIVE_TOKENS, tokenPrefix } from '@/lib/connect/tokens';
 
 export const dynamic = 'force-dynamic';
@@ -18,11 +18,12 @@ const failed = (e: { message: string }, action: string) => {
 };
 
 async function member() {
-  if (!isConnectEnabled()) return { response: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
+  if (!isConnectEnabled()) return { response: notFoundResponse() };
   const { data: { user }, error } = await (await createClient()).auth.getUser();
   if (error || !user || isBanned(user.banned_until, new Date())) {
     return { response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   }
+  if (!canUseConnect(user.id)) return { response: notFoundResponse() };
   return { user };
 }
 
