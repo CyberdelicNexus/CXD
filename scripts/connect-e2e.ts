@@ -9,9 +9,15 @@
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import { createServer } from 'http';
+import { isDeepStrictEqual } from 'util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Document, Packer, Paragraph } from 'docx';
 import sharp from 'sharp';
+import * as Y from 'yjs';
+import { applyElementUpdates, canvasElementToYMap } from '../src/lib/yjs/element-serializers';
+import { base64ToUint8Array, uint8ArrayToBase64 } from '../src/lib/yjs/encoding-utils';
+import { fingerprintYjsState } from '../src/lib/yjs/state-fingerprint';
+import { createProjectYDoc, getYDocElements, initializeYDoc, yDocToProject } from '../src/lib/yjs/y-doc-factory';
 import { buildMurmurationProject } from '../src/lib/connect/examples/murmuration';
 
 const DB_PORT = 54399, APP_PORT = 3199;
@@ -28,7 +34,7 @@ const check = (ok: unknown, label: string) => { console.log(`  ${ok ? '✓' : '�
 
 // ── Stand-in for Supabase ──
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const ANA = id(1), BEN = id(2), MINE = id(11), SECOND = id(12), SHARED = id(13), PRIVATE = id(14), HUGE = id(15), VISUAL = id(16);
+const ANA = id(1), BEN = id(2), MINE = id(11), SECOND = id(12), SHARED = id(13), PRIVATE = id(14), HUGE = id(15), VISUAL = id(16), PLAN = id(17), OLD = id(18);
 const UPLOADS = `http://127.0.0.1:${DB_PORT}/storage/v1/object/public/canvas-uploads`;
 const files: Record<string, Buffer> = {};
 /** A one-page PDF saying `text`. */
@@ -42,6 +48,26 @@ function pdf(text: string): Buffer {
   const xref = out.length;
   out += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
   return Buffer.from(out, 'latin1');
+}
+/** Saves a document the way a browser tab does: both columns, stamped, with a new time. */
+function saveAsTab(row: Row, doc: Y.Doc) {
+  const state = uint8ArrayToBase64(Y.encodeStateAsUpdate(doc));
+  row.yjs_state = state;
+  row.project_data = { ...row.project_data, ...yDocToProject(doc), yjsStateFingerprint: fingerprintYjsState(state) };
+  row.updated_at = new Date(Date.parse(row.updated_at) + 1000).toISOString();
+}
+const card = (i: string, content: string, taskMetadata: Row = {}) => ({ id: i, type: 'freeform', cardType: 'task', x: 0, y: 0, width: 9, height: 9, zIndex: 1, content, taskMetadata: { isActionable: true, ...taskMetadata } });
+function makePlan() {
+  const data = { ...(buildMurmurationProject(PLAN, ANA) as unknown as Row), canvasLayout: { edges: [], elements: [
+    { id: 'note', type: 'text', x: 0, y: 0, width: 9, height: 9, zIndex: 1, content: 'The design itself' },
+    card('free', 'Nobody has this'), card('theirs', 'Choose the violet', { assignee: 'Ana', status: 'not_started' }),
+    card('ours', 'Shared one', { assignee: 'ai agent, Bo', status: 'not_started' }), card('facing', 'Peak light', { participantFacing: true }),
+  ] } };
+  const row = project(PLAN, ANA, 'Plan', data);
+  const doc = createProjectYDoc();
+  initializeYDoc(doc, { ...data, id: PLAN } as never);
+  saveAsTab(row, doc);
+  db.cxd_projects.push(row, project(OLD, ANA, 'Old', small('never opened since')));
 }
 async function makeFiles() {
   const red = { create: { width: 2400, height: 1200, channels: 3 as const, background: '#ff0000' } };
@@ -82,8 +108,11 @@ const db: Record<string, Row[]> = {
   ],
   canvas_collaborators: [{ canvas_id: SHARED, user_id: ANA }],
   subscriptions: [{ user_id: ANA, plan_id: 'pro' }, { user_id: BEN, plan_id: 'pro' }],
-  connect_tokens: [],
+  connect_tokens: [], users: [{ id: ANA, full_name: 'Ana, Maker' }],
 };
+/** Set by a check to act in the gap between the server reading a project and saving it. */
+let betweenReadAndSave: (() => void) | null = null;
+const broadcasts: Row[] = [];
 const seen = { traps: 0, projectWrites: 0, bodies: [] as string[] };
 const value = (raw: string) => (raw === 'null' ? null : raw);
 function matches(row: Row, column: string, filter: string): boolean {
@@ -106,6 +135,7 @@ const supabase = createServer((req, res) => {
       res.end(JSON.stringify(body));
     };
     if (req.method === 'OPTIONS') return send(200, null);
+    if (url.pathname === '/realtime/v1/api/broadcast') { broadcasts.push(...JSON.parse(raw).messages); return send(202, {}); }
     if (url.pathname.includes('trap')) { seen.traps++; return send(200, 'trap'); }
     if (url.pathname.endsWith('/bounce.png')) { res.writeHead(302, { Location: `http://127.0.0.1:${DB_PORT}/trap/redirect.png` }); return res.end(); }
     if (url.pathname.startsWith('/storage/v1/object/public/canvas-uploads/')) {
@@ -125,15 +155,18 @@ const supabase = createServer((req, res) => {
     let rows = db[table].filter((r) => filters.every(([k, v]) => matches(r, k, v)));
     if (req.method !== 'GET') {
       seen.bodies.push(raw);
-      if (table === 'cxd_projects') seen.projectWrites++;
+      if (table === 'cxd_projects') seen.projectWrites += rows.length;
       const body = JSON.parse(raw || '{}');
       if (req.method === 'POST') { rows = [{ id: id(100 + db[table].length), scope: 'read', created_at: new Date().toISOString(), last_used_at: null, revoked_at: null, ...body }]; db[table].push(rows[0]); }
       else if (req.method === 'PATCH') rows.forEach((r) => Object.assign(r, body));
     }
+    const reading = req.method === 'GET' && table === 'cxd_projects' && url.searchParams.get('select')?.includes('yjs_state');
     const columns = url.searchParams.get('select')?.split(',').map((s) => s.trim());
     if (columns && columns[0] !== '*') rows = rows.map((r) => Object.fromEntries(columns.map((c) => [c, r[c] ?? null])));
+    // What was read is already copied above, so this changes the row behind the reader's back.
+    if (reading && betweenReadAndSave) { const act = betweenReadAndSave; betweenReadAndSave = null; act(); }
     if (req.headers.accept?.includes('pgrst.object')) return rows.length === 1 ? send(200, rows[0]) : send(406, { code: 'PGRST116', message: 'not one row', details: `The result contains ${rows.length} rows` });
-    return send(200, rows);
+    send(200, rows);
   });
 });
 
@@ -146,8 +179,8 @@ function cookieFor(user: string): string {
 }
 const web = (path: string, user: string | null, init: RequestInit = {}) =>
   fetch(APP + path, { ...init, headers: { 'Content-Type': 'application/json', ...(user ? { cookie: cookieFor(user) } : {}) } });
-const newKey = (user: string, projectIds: string[] | null) =>
-  web('/api/connect/tokens', user, { method: 'POST', body: JSON.stringify({ name: 'Test', projectIds, expiresInDays: 30 }) });
+const newKey = (user: string, projectIds: string[] | null, canPlan = false) =>
+  web('/api/connect/tokens', user, { method: 'POST', body: JSON.stringify({ name: 'Test', projectIds, expiresInDays: 30, canPlan }) });
 async function connect(key: string): Promise<Client> {
   const client = new Client({ name: 'e2e', version: '1' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${APP}/api/mcp`), { requestInit: { headers: { Authorization: `Bearer ${key}` } } }));
@@ -177,6 +210,7 @@ function startApp(access: string) {
 
 async function main() {
   await makeFiles();
+  makePlan();
   await new Promise<void>((r) => supabase.listen(DB_PORT, '127.0.0.1', r));
 
   console.log('Switched off');
@@ -208,7 +242,7 @@ async function main() {
   try {
     const serve = process.argv.find((a) => a.startsWith('--serve='));
     if (serve) {
-      console.log(JSON.stringify({ app: APP, key: (await (await newKey(ANA, null)).json()).token, cookie: cookieFor(ANA) }));
+      console.log(JSON.stringify({ app: APP, key: (await (await newKey(ANA, null, true)).json()).token, cookie: cookieFor(ANA) }));
       await new Promise((r) => setTimeout(r, Number(serve.split('=')[1]) * 1000));
       return;
     }
@@ -229,9 +263,9 @@ async function main() {
     console.log('Reading, with a real MCP client');
     const ana = await connect(token);
     const tools = (await ana.listTools()).tools;
-    check(tools.map((t) => t.name).sort().join() === 'get_design,get_project_overview,list_projects,read_document,view_images' && tools.every((t) => t.annotations?.readOnlyHint), 'five tools, all marked read-only');
+    check(tools.map((t) => t.name).sort().join() === 'get_design,get_project_overview,list_projects,list_tasks,read_document,view_images' && tools.every((t) => t.annotations?.readOnlyHint), 'an ordinary key gets six tools, all marked read-only');
     const names = (await tool(ana, 'list_projects')).json.projects.map((p: Row) => p.name).sort().join();
-    check(names === 'Huge,Murmuration,Second,Shared with Ana,Visual', `lists own and shared projects only (${names})`);
+    check(names === 'Huge,Murmuration,Old,Plan,Second,Shared with Ana,Visual', `lists own and shared projects only (${names})`);
     const overview = (await tool(ana, 'get_project_overview', { project_id: MINE })).json;
     check(overview.stages.length === 5 && overview.totalMinutes === 8 && overview.limits.exitAlwaysReachable, 'overview shows five stages, eight minutes and the safety limits');
     const stages = (await tool(ana, 'get_design', { project_id: MINE, part: 'stages' })).json;
@@ -291,11 +325,98 @@ async function main() {
 
     console.log('Limits');
     const last = (await (await newKey(ANA, null)).json()).token;
-    const codes = await Promise.all(Array.from({ length: 230 }, () => ping({ Authorization: `Bearer ${last}` }).then((r) => r.status)));
+    const codes: number[] = [];
+    for (let i = 0; i < 230; i += 46) codes.push(...await Promise.all(Array.from({ length: 46 }, () => ping({ Authorization: `Bearer ${last}` }).then((r) => r.status))));
     check(codes.includes(429) && codes.filter((c) => c === 200).length === 200, 'too many requests are slowed down');
     for (let i = 0; i < 12; i++) await newKey(ANA, null);
     check((await newKey(ANA, null)).status === 409, 'ten keys at most');
     check(seen.projectWrites === 0, 'no project was ever written to');
+
+    console.log('The Plan tab');
+    db.connect_tokens.length = 0;
+    db.canvas_collaborators.push({ canvas_id: SHARED, user_id: ANA });
+    const planKey = (await (await newKey(ANA, null, true)).json()).token;
+    const agent = await connect(planKey);
+    const names2 = (await agent.listTools()).tools.map((t) => t.name);
+    check(['add_tasks', 'start_task', 'finish_task', 'ask_human'].every((n) => names2.includes(n)) && !names2.some((n) => /delete|remove/.test(n)), 'a planning key adds four tools, none that delete');
+    const readOnly = await connect((await (await newKey(ANA, [PLAN])).json()).token);
+    const refused = await tool(readOnly, 'add_tasks', { project_id: PLAN, tasks: [{ title: 'No', for: 'agent', participant_facing: false }] }).catch(() => ({ error: true }));
+    check(refused.error, 'an ordinary key cannot write');
+
+    const row = db.cxd_projects.find((p) => p.id === PLAN)!;
+    // An open tab: its own copy of the document, fed only by what the server broadcasts.
+    const tab = createProjectYDoc();
+    Y.applyUpdate(tab, base64ToUint8Array(row.yjs_state));
+    let heard = 0;
+    const listen = () => { for (; heard < broadcasts.length; heard++) if (broadcasts[heard].topic === `yjs:${PLAN}`) Y.applyUpdate(tab, base64ToUint8Array(broadcasts[heard].payload.data)); };
+    const inDb = (i: string): Row | undefined => {
+      const doc = createProjectYDoc();
+      Y.applyUpdate(doc, base64ToUint8Array(row.yjs_state));
+      const fromDoc = getYDocElements(doc).find((e) => e.id === i) as Row | undefined;
+      const fromJson = row.project_data.canvasLayout.elements.find((e: Row) => e.id === i);
+      // Field order may differ between the two copies. Content may not.
+      if (fromDoc && fromJson && !isDeepStrictEqual(fromDoc.taskMetadata, fromJson.taskMetadata)) console.log('    copies differ', JSON.stringify([fromDoc.taskMetadata, fromJson.taskMetadata]));
+      return fromDoc && fromJson && isDeepStrictEqual(fromDoc.taskMetadata, fromJson.taskMetadata) ? fromDoc : undefined;
+    };
+    const hash = async () => (await tool(agent, 'get_project_overview', { project_id: PLAN })).json.specHash;
+    const hashBefore = await hash();
+
+    const added = (await tool(agent, 'add_tasks', { project_id: PLAN, tasks: [
+      { title: '- [ ] Set up the Unity project', for: 'agent', participant_facing: false, stage: 'Peak' },
+      { title: 'Try it in the headset', description: 'Two minutes', for: 'human', participant_facing: true, depends_on: ['Set up the Unity project'] },
+    ] })).json.tasks;
+    listen();
+    const [setup, tryIt] = added.map((t: Row) => inDb(t.id)!);
+    check(setup?.content === 'Set up the Unity project' && setup.taskMetadata.assignee === 'AI agent' && setup.inInbox, "the agent's task is saved in both copies of the project");
+    check(tryIt?.taskMetadata.assignee === 'Ana Maker' && tryIt.taskMetadata.dependencies[0].taskId === setup.id, "the creator's task has their name and waits for the first");
+    check(getYDocElements(tab).some((e) => e.id === setup.id), 'an open tab sees it at once');
+    const again = (await tool(agent, 'add_tasks', { project_id: PLAN, tasks: [{ title: 'Set up the Unity project', for: 'agent', participant_facing: false }] })).json.tasks[0];
+    check(again.id === setup.id && again.result === 'already there', 'asking twice does not add it twice');
+    check((await tool(agent, 'add_tasks', { project_id: PLAN, tasks: [{ title: 'A', for: 'agent', participant_facing: false }, { title: 'B', for: 'agent', participant_facing: false, depends_on: ['nothing'] }] })).error
+      && !JSON.stringify(row.project_data).includes('"content":"A"'), 'a mistake in one task adds none of them');
+
+    const move = (name: string, task_id: string, more: Row = {}) => tool(agent, name, { project_id: PLAN, task_id, ...more });
+    await move('start_task', setup.id);
+    check(inDb(setup.id)?.taskMetadata.status === 'in_progress', 'the agent can start its task');
+    const done = (await move('finish_task', setup.id, { participant_facing: false, note: 'Opens without errors' })).json;
+    check(done.status === 'completed' && inDb(setup.id)?.taskMetadata.status === 'completed', 'technical work it did is marked done');
+    const light = (await move('finish_task', 'facing', { participant_facing: false, note: 'Gold light' })).json;
+    const lit = inDb('facing')!.taskMetadata;
+    check(light.waitingForHuman === 'approval' && lit.status === 'in_progress' && lit.needsApproval === true && lit.assignee === 'Ana Maker', 'participant-facing work waits for approval, even if the agent calls it technical');
+    check((await move('finish_task', 'facing', { participant_facing: false, note: 'x' })).error && (await move('start_task', 'facing')).error, 'and the agent cannot approve it or take it back');
+    check((await move('start_task', 'theirs')).error && (await move('ask_human', 'theirs', { question: 'x' })).error && inDb('theirs')?.taskMetadata.status === 'not_started', "a person's task is left alone");
+    check((await move('start_task', 'note')).error && inDb('note'), 'something that is not a task is left alone');
+    const asked = (await move('ask_human', 'ours', { question: 'Which violet?' })).json;
+    check(asked.waitingForHuman === 'answer' && inDb('ours')?.taskMetadata.assignee === 'Bo', 'a question goes to the person already on the task');
+    listen();
+    // The creator answers in their tab, exactly as the Plan tab's button does.
+    applyElementUpdates(tab.getMap('elements').get('ours') as Y.Map<unknown>, { taskMetadata: { status: 'not_started', assignee: 'AI agent', needsApproval: false, humanNote: '#B45CFF' } } as never);
+    saveAsTab(row, tab);
+    const back = (await tool(agent, 'list_tasks', { project_id: PLAN, show: 'agent' })).json.items;
+    check(back.length === 1 && back[0].id === 'ours' && back[0].replyFromHuman === '#B45CFF', 'the answer comes back to the agent');
+    check(await hash() === hashBefore, 'working through the plan does not look like a design change');
+
+    console.log('Saving at the same moment');
+    const typed = 'Typed by a person at that moment';
+    betweenReadAndSave = () => { tab.getMap('elements').set('typed', canvasElementToYMap({ ...card('typed', typed) } as never)); saveAsTab(row, tab); };
+    await move('start_task', 'free');
+    check(inDb('typed')?.content === typed && inDb('free')?.taskMetadata.status === 'in_progress', "a person's save in between is kept, and so is the agent's");
+    listen();
+    const later = createProjectYDoc();
+    Y.applyUpdate(later, base64ToUint8Array(row.yjs_state));
+    saveAsTab(row, tab);
+    check(inDb('free')?.taskMetadata.status === 'in_progress' && getYDocElements(tab).length === getYDocElements(later).length, "the open tab's next save keeps the agent's work");
+    const count = getYDocElements(tab).length;
+    const together = await Promise.all(Array.from({ length: 5 }, (_, i) => tool(agent, 'add_tasks', { project_id: PLAN, tasks: [{ title: `Together ${i}`, for: 'agent', participant_facing: false }] })));
+    const landed = together.filter((r) => !r.error);
+    check(landed.length >= 3 && landed.every((r) => inDb(r.json.tasks[0].id)) && row.project_data.canvasLayout.elements.length === count + landed.length, `five agents at once: ${landed.length} saved, and every one reported as saved is there`);
+
+    await tool(agent, 'add_tasks', { project_id: OLD, tasks: [{ title: 'First', for: 'agent', participant_facing: false }] });
+    const old = db.cxd_projects.find((p) => p.id === OLD)!;
+    check(old.yjs_state && old.project_data.canvasLayout.elements.length === 2 && JSON.stringify(old.project_data).includes('never opened since'), 'a project from before live documents keeps its content');
+    check(getYDocElements(tab).find((e) => e.id === 'note') && row.project_data.intentionCore.mainConcept && row.name === 'Plan', 'the design itself is untouched');
+    check((await tool(agent, 'add_tasks', { project_id: PRIVATE, tasks: [{ title: 'No', for: 'agent', participant_facing: false }] })).error, "nothing can be added to someone else's project");
+
     check(!app.log().includes(token) && !app.log().includes(last), 'no key appears in the server log');
   } finally { await app.stop(); supabase.close(); }
   console.log(failures ? `\n${failures} failed` : '\nAll checks passed');

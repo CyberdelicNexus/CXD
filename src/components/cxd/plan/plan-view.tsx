@@ -46,7 +46,8 @@ import type { PlanViewType, TaskFilter, TaskPriority, TaskStatus } from '@/types
 import { FaceTagSelector } from './face-tag-selector';
 import { AssigneeMultiSelect } from './assignee-multi-select';
 import { serializeAssignees } from './assignee-utils';
-import { LayoutGrid, Table as TableIcon, Calendar, GanttChart, Plus, Archive, Milestone, X } from 'lucide-react';
+import { LayoutGrid, Table as TableIcon, Calendar, GanttChart, Plus, Archive, Milestone, X, Bot } from 'lucide-react';
+import { waitingFor } from '@/lib/connect/handoff';
 import { v4 as uuidv4 } from 'uuid';
 import { VersionsView } from './versions-view';
 import { VersionDetailPanel } from './version-detail-panel';
@@ -147,6 +148,7 @@ export function PlanView() {
   const selectedTask = selectedTaskId ? getTaskById(selectedTaskId) : undefined;
   const selectedVersion = selectedVersionId ? versions.find(v => v.id === selectedVersionId) : undefined;
   const activeTasks = useMemo(() => tasks.filter(task => !task.isArchived), [tasks]);
+  const waitingTasks = useMemo(() => activeTasks.filter(task => waitingFor(task.taskMetadata)), [activeTasks]);
   const archivedTasks = useMemo(() => tasks.filter(task => task.isArchived), [tasks]);
   const visibleCount = activeView === 'archive' ? archivedTasks.length : activeTasks.length;
 
@@ -276,6 +278,23 @@ export function PlanView() {
           <span className="text-sm text-muted-foreground">
             {visibleCount} {visibleCount === 1 ? 'task' : 'tasks'}
           </span>
+          {waitingTasks.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                // The roadmap has its own side panel, so task details open over the board.
+                if (activeView === 'versions') setActiveView('kanban');
+                setSelectedVersionId(null);
+                // Repeated clicks step through everything that is waiting.
+                const at = waitingTasks.findIndex(task => task.id === selectedTaskId);
+                setSelectedTaskId(waitingTasks[(at + 1) % waitingTasks.length].id);
+              }}
+              className="flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-400/20"
+            >
+              <Bot className="h-3.5 w-3.5" />
+              {waitingTasks.length} waiting for you
+            </button>
+          )}
         </div>
 
         <Dialog open={isAddTaskOpen} onOpenChange={handleOpenAddTask} modal={false}>
@@ -482,6 +501,8 @@ export function PlanView() {
             data-tour-id="plan-task-detail"
           >
             <TaskDetailPanel
+              // The panel keeps unsaved text, which must never carry over to another task.
+              key={selectedTask.id}
               task={selectedTask}
               onClose={() => setSelectedTaskId(null)}
               onUpdate={(updates) => updateTaskMetadata(selectedTask.id, updates)}

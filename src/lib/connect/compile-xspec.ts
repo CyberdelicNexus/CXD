@@ -271,5 +271,7 @@ export function compileXSpec(project: CXDProject): XSpec {
     limits: { maxFlashesPerSecond: 3, cameraMovesOnItsOwn: false, exitAlwaysReachable: true },
     canvas: { sections, tables, relations }, assets, tasks, gaps,
   };
-  return xspecSchema.parse({ ...body, hash: createHash('sha256').update(canonical(body)).digest('hex') });
+  // The hash names the design. Tasks are left out, or an agent ticking off its own work would look like a design change.
+  const { tasks: _tasks, ...design } = body;
+  return xspecSchema.parse({ ...body, hash: createHash('sha256').update(canonical(design)).digest('hex') });
 }

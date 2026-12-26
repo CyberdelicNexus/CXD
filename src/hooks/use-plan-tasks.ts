@@ -226,6 +226,8 @@ export function usePlanTasks(options: UsePlanTasksOptions = {}): UsePlanTasksRet
     if (updates.taskMetadata !== undefined && 'versionId' in updates.taskMetadata) {
       metadataUpdates.versionId = updates.taskMetadata.versionId;
     }
+    if (updates.taskMetadata?.needsApproval !== undefined) metadataUpdates.needsApproval = updates.taskMetadata.needsApproval;
+    if (updates.taskMetadata?.humanNote !== undefined) metadataUpdates.humanNote = updates.taskMetadata.humanNote;
     const newMetadata = createTaskMetadataUpdate(existingMetadata, metadataUpdates);
 
     const elementUpdates: Partial<CanvasElement> = { taskMetadata: newMetadata };

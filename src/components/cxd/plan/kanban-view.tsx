@@ -8,6 +8,7 @@ import { Progress } from '@/components/ui/progress';
 import { FaceTagSelector } from './face-tag-selector';
 import { AssigneeMultiSelect } from './assignee-multi-select';
 import { parseAssignees, serializeAssignees } from './assignee-utils';
+import { waitingFor } from '@/lib/connect/handoff';
 import { useCXDStore } from '@/store/cxd-store';
 import { extractCenterColor, hexToRgba } from '@/lib/utils';
 import type { HypercubeFaceTag } from '@/types/canvas-elements';
@@ -630,6 +631,12 @@ function TaskCard({ task, version, isDragging, onClick, onNavigate, onDragStart,
             </Button>
           </div>
         </div>
+
+        {waitingFor(task.taskMetadata) && (
+          <Badge variant="outline" className="mt-2 border-amber-400/40 bg-amber-400/10 px-1.5 py-0 text-[10px] text-amber-200">
+            {waitingFor(task.taskMetadata) === 'approval' ? 'Waiting for your approval' : 'Your agent has a question'}
+          </Badge>
+        )}
 
         {(task.hypercubeTags.length > 0 || version) && (
           <div className="mt-2 flex flex-wrap gap-1">

@@ -12,6 +12,8 @@ export interface ConnectPrincipal {
   userId: string;
   /** null: every project the member can open. */
   projectIds: string[] | null;
+  /** May add and move tasks in the Plan tab. */
+  canPlan: boolean;
 }
 
 export type ConnectAuth =
@@ -48,5 +50,5 @@ export async function authenticateConnect(
       .from('connect_tokens').update({ last_used_at: now.toISOString() }).eq('id', row.id);
     if (touchError) console.warn('[connect] last use not recorded:', touchError.message);
   }
-  return { ok: true, principal: { tokenId: row.id, userId: row.user_id, projectIds: row.project_ids } };
+  return { ok: true, principal: { tokenId: row.id, userId: row.user_id, projectIds: row.project_ids, canPlan: row.scope === 'plan' } };
 }

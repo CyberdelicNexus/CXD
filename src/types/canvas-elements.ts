@@ -222,6 +222,11 @@ export interface TaskMetadata {
   estimatedHours?: number;
   actualHours?: number;
   blockedReason?: string;
+  // Hand-over between a creator and their own AI agent (src/lib/connect/handoff.ts)
+  participantFacing?: boolean;       // The participant sees, hears or feels the result
+  needsApproval?: boolean;           // The agent finished it and a person has to approve
+  agentNote?: string;                // What the agent did, or its question
+  humanNote?: string;                // The person's reply
   customTags?: string[];
   customProperties?: Record<string, string | number | boolean>; // User-defined properties
   subtasks?: Subtask[];              // Direct subtask storage (not markdown)

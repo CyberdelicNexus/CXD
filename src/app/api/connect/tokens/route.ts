@@ -11,7 +11,7 @@ import { createTokenSchema, generateToken, hashToken, MAX_ACTIVE_TOKENS, tokenPr
 export const dynamic = 'force-dynamic';
 
 // Never select token_hash: nothing outside connect-auth needs it.
-const VISIBLE = 'id, name, token_prefix, project_ids, created_at, expires_at, last_used_at';
+const VISIBLE = 'id, name, token_prefix, scope, project_ids, created_at, expires_at, last_used_at';
 const failed = (e: { message: string }, action: string) => {
   Sentry.captureException(new Error(`connect key ${action} failed: ${e.message}`), { tags: { route: 'connect-tokens' } });
   return NextResponse.json({ error: 'Something went wrong. Try again in a moment.' }, { status: 500 });
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
   if (!user) return response;
   const body = await parseBody(request, createTokenSchema);
   if (!body.ok) return body.response;
-  const { name, expiresInDays } = body.data;
+  const { name, expiresInDays, canPlan } = body.data;
   const projectIds = body.data.projectIds && Array.from(new Set(body.data.projectIds.map((id) => id.toLowerCase())));
 
   const supabase = getSupabaseAdmin();
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
 
   const token = generateToken();
   const { data, error } = await supabase.from('connect_tokens').insert({
-    user_id: user.id, name, token_hash: hashToken(token), token_prefix: tokenPrefix(token), project_ids: projectIds,
+    user_id: user.id, name, token_hash: hashToken(token), token_prefix: tokenPrefix(token), project_ids: projectIds, scope: canPlan ? 'plan' : 'read',
     expires_at: new Date(Date.now() + expiresInDays * 86_400_000).toISOString(),
   }).select(VISIBLE).single();
   if (error) return failed(error, 'create');
