@@ -7,6 +7,7 @@ import {
   Palette,
   Sparkles,
   Info,
+  Plug,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,6 +23,7 @@ import { GeneralSettings } from "./settings-tabs/general-settings";
 import { AISettings } from "./settings-tabs/ai-settings";
 import { CanvasSettings } from "./settings-tabs/canvas-settings";
 import { AccountSettings } from "./settings-tabs/account-settings";
+import { ConnectSettings } from "./settings-tabs/connect-settings";
 import { AboutSettings } from "./settings-tabs/about-settings";
 
 interface SettingsModalProps {
@@ -30,7 +32,7 @@ interface SettingsModalProps {
   defaultTab?: SettingsTab;
 }
 
-export type SettingsTab = 'general' | 'ai' | 'canvas' | 'account' | 'about';
+export type SettingsTab = 'general' | 'ai' | 'canvas' | 'connect' | 'account' | 'about';
 
 const TABS = [
   {
@@ -52,6 +54,12 @@ const TABS = [
     description: 'Canvas and design settings',
   },
   {
+    id: 'connect' as const,
+    label: 'Connect',
+    icon: Plug,
+    description: 'Let your AI agent read projects',
+  },
+  {
     id: 'account' as const,
     label: 'Account',
     icon: User,
@@ -68,6 +76,17 @@ const TABS = [
 export function SettingsModal({ isOpen, onClose, defaultTab = 'general' }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(defaultTab);
 
+  // Connect shows only to accounts that have it switched on (404 otherwise).
+  const [connectOn, setConnectOn] = useState(false);
+  React.useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    fetch('/api/connect/tokens', { cache: 'no-store' })
+      .then((r) => { if (live) setConnectOn(r.status !== 404); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [isOpen]);
+
   // Reset to default tab when modal opens
   React.useEffect(() => {
     if (isOpen) {
@@ -83,6 +102,8 @@ export function SettingsModal({ isOpen, onClose, defaultTab = 'general' }: Setti
         return <AISettings />;
       case 'canvas':
         return <CanvasSettings />;
+      case 'connect':
+        return connectOn ? <ConnectSettings /> : null;
       case 'account':
         return <AccountSettings />;
       case 'about':
@@ -107,7 +128,7 @@ export function SettingsModal({ isOpen, onClose, defaultTab = 'general' }: Setti
         <div className="flex max-h-[calc(85vh-100px)]">
           {/* Sidebar */}
           <div className="w-56 border-r border-border p-4 space-y-1 overflow-y-auto [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-purple-500/50 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-purple-500/70">
-            {TABS.map((tab) => {
+            {TABS.filter((tab) => tab.id !== 'connect' || connectOn).map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
 
