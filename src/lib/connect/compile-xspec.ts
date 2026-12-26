@@ -89,11 +89,20 @@ export function compileXSpec(project: CXDProject): XSpec {
   const gaps: Gap[] = [];
   const gap = (code: string, message: string, sourceId: string | null = null) => gaps.push({ code, message, sourceId });
 
-  const elements = (project.canvasLayout?.elements ?? [])
+  // Older projects keep some boards apart from the element list. An element found in both is the same one.
+  const olderBoards = project.canvasLayout?.boards ?? [];
+  const current = project.canvasLayout?.elements ?? [];
+  const known = new Set(current.map((e) => e.id));
+  const older = olderBoards.flatMap((b) => (b.nodes ?? []).map((n) => ({ ...n, boardId: n.boardId ?? b.id })))
+    .filter((n) => !known.has(n.id));
+  const elements = [...current, ...older]
     .filter((e) => !e.inInbox && e.surface !== 'hypercube').slice().sort(byPosition);
   const byId = new Map(elements.map((e) => [e.id, e]));
   const boardTitle = new Map(
-    elements.filter((e): e is BoardElement => e.type === 'board').map((e) => [e.childBoardId, plainText(e.title)]));
+    [
+      ...olderBoards.map((b) => [b.id, plainText(b.title)] as const),
+      ...elements.filter((e): e is BoardElement => e.type === 'board').map((e) => [e.childBoardId, plainText(e.title)] as const),
+    ]);
   const boardOf = (e: CanvasElement) => (e.boardId ? boardTitle.get(e.boardId) ?? null : null);
 
   const childrenOf = new Map<string, CanvasElement[]>();
@@ -162,7 +171,8 @@ export function compileXSpec(project: CXDProject): XSpec {
   });
 
   // ── Relations ──
-  const relations = (project.canvasLayout?.edges ?? []).flatMap((e) => {
+  const edgesById = new Map([...olderBoards.flatMap((b) => b.edges ?? []), ...(project.canvasLayout?.edges ?? [])].map((e) => [e.id, e]));
+  const relations = Array.from(edgesById.values()).flatMap((e) => {
     const from = byId.get(e.fromNodeId), to = byId.get(e.toNodeId);
     const a = from && elementText(from), b = to && elementText(to);
     return a && b ? [{ sourceId: e.id, from: a, to: b, label: plainText(e.label?.text) || null }] : [];
