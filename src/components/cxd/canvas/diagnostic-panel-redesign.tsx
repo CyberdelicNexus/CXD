@@ -197,6 +197,13 @@ export function DiagnosticPanelRedesign({
   const [dismissedCards, setDismissedCards] = useState<Set<string>>(() => loadDismissedInsights(projectId));
   useEffect(() => setDismissedCards(loadDismissedInsights(projectId)), [projectId]);
   const [showDismissed, setShowDismissed] = useState(false);
+  const [openCards, setOpenCards] = useState<Set<string>>(new Set());
+  const toggleCard = (id: string) =>
+    setOpenCards(prev => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   const [prevDiagnosticIds, setPrevDiagnosticIds] = useState<Set<string>>(new Set());
 
   // Track new diagnostics and resolved ones
@@ -385,14 +392,6 @@ export function DiagnosticPanelRedesign({
             />
           )}
 
-          {/* AI Question Generator */}
-          {onGenerateQuestions && onGeneratedQuestionClick && (
-            <AIQuestionGenerator
-              onGenerateQuestions={onGenerateQuestions}
-              onQuestionClick={onGeneratedQuestionClick}
-            />
-          )}
-
           {/* Face Filter Bar */}
           {availableFaces.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -500,12 +499,14 @@ export function DiagnosticPanelRedesign({
 
                 {/* Diagnostic items - only if not collapsed */}
                 {!isCollapsed && (
-                  <div className="space-y-2 pl-6">
+                  <div className="space-y-2">
                     {items.map(diagnostic => {
                       const severityConfig = SEVERITY_CONFIG[diagnostic.severity];
                       const cardState = cardStates.get(diagnostic.id) || { state: 'seen', askedQuestions: new Set() };
                       const meter = getInsightMeter(diagnostic);
                       const questions = diagnostic.chatContext?.suggestedQuestions || [];
+                      const isCardOpen = openCards.has(diagnostic.id);
+                      const moreId = `insight-more-${diagnostic.id}`;
 
                       return (
                         <div
@@ -518,87 +519,16 @@ export function DiagnosticPanelRedesign({
                             cardState.state === 'asked' && "border-primary/30"
                           )}
                         >
-                          {/* Progress micro-indicator */}
-                          {meter && (
-                            <div className="flex items-center justify-between mb-2">
-                              <div className="flex-1 h-0.5 bg-white/10 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full rounded-full transition-all duration-400 bg-gradient-to-r from-current to-transparent"
-                                  style={{
-                                    width: `${meter.progress * 100}%`,
-                                    color: config.color
-                                  }}
-                                />
-                              </div>
-                              <span className="ml-2 text-[10px] text-muted-foreground">
-                                {meter.label}
-                              </span>
-                            </div>
-                          )}
-
                           {/* Message */}
                           <p className={cn(
-                            "text-sm leading-relaxed mb-3",
+                            "text-sm leading-snug",
                             severityConfig.color
                           )}>
                             {diagnostic.message}
                           </p>
 
-                          {/* Question chips */}
-                          {questions.length > 0 && (
-                            <div className="space-y-1.5 mb-3">
-                              {questions.map((question, idx) => (
-                                <QuestionChip
-                                  key={idx}
-                                  question={question}
-                                  onClick={() => handleQuestionClick(diagnostic, question)}
-                                  isAsked={cardState.askedQuestions.has(question)}
-                                />
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Related faces */}
-                          <div className="flex items-center justify-between">
-                            {diagnostic.relatedFaces.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5">
-                                {diagnostic.relatedFaces.map(faceId => {
-                                  const faceInfo = FACE_IDENTITY[faceId];
-                                  if (!faceInfo) return null;
-
-                                  const faceColor = `hsl(${faceInfo.hue} 40% 60%)`;
-
-                                  return (
-                                    <button
-                                      key={faceId}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (onFaceReference) {
-                                          onFaceReference(faceId);
-                                        } else {
-                                          setSelectedFaceFilter(faceId);
-                                        }
-                                      }}
-                                      className={cn(
-                                        "flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px]",
-                                        "bg-white/5 hover:bg-white/10 border transition-all"
-                                      )}
-                                      style={{
-                                        borderColor: `${faceColor}30`,
-                                        color: faceColor
-                                      }}
-                                      title={`Filter by ${faceInfo.label}`}
-                                    >
-                                      {faceInfo.label.replace('Types', '').replace('Mapping', '').replace('Architecture', '').trim()}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-
                           {/* Every insight ends in something to do */}
-                          <div className="mt-3 flex items-center gap-1.5 border-t border-white/10 pt-2.5">
+                          <div className="mt-2.5 flex items-center gap-1.5">
                             {onFix && (
                               <button
                                 type="button"
@@ -633,6 +563,93 @@ export function DiagnosticPanelRedesign({
                             </button>
                           </div>
 
+                          {(questions.length > 0 || diagnostic.relatedFaces.length > 0) && (
+                            <button
+                              type="button"
+                              onClick={() => toggleCard(diagnostic.id)}
+                              aria-expanded={isCardOpen}
+                              aria-controls={moreId}
+                              className="-mb-1 mt-1.5 inline-flex items-center gap-1 rounded py-1 text-[11px] text-white/55 transition-colors hover:text-white/85"
+                            >
+                              <ChevronDown className={cn("w-3 h-3 transition-transform", !isCardOpen && "-rotate-90")} />
+                              Questions and faces
+                            </button>
+                          )}
+                          {isCardOpen && (
+                            <div id={moreId} className="mt-2 border-t border-white/10 pt-2.5">
+                              {/* Progress micro-indicator */}
+                              {meter && (
+                                <div className="flex items-center justify-between mb-2">
+                                  <div className="flex-1 h-0.5 bg-white/10 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full transition-all duration-400 bg-gradient-to-r from-current to-transparent"
+                                      style={{
+                                        width: `${meter.progress * 100}%`,
+                                        color: config.color
+                                      }}
+                                    />
+                                  </div>
+                                  <span className="ml-2 text-[10px] text-muted-foreground">
+                                    {meter.label}
+                                  </span>
+                                </div>
+                              )}
+
+                              {/* Question chips */}
+                              {questions.length > 0 && (
+                                <div className="space-y-1.5 mb-3">
+                                  {questions.map((question, idx) => (
+                                    <QuestionChip
+                                      key={idx}
+                                      question={question}
+                                      onClick={() => handleQuestionClick(diagnostic, question)}
+                                      isAsked={cardState.askedQuestions.has(question)}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Related faces */}
+                              <div className="flex items-center justify-between">
+                                {diagnostic.relatedFaces.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {diagnostic.relatedFaces.map(faceId => {
+                                      const faceInfo = FACE_IDENTITY[faceId];
+                                      if (!faceInfo) return null;
+
+                                      const faceColor = `hsl(${faceInfo.hue} 40% 60%)`;
+
+                                      return (
+                                        <button
+                                          key={faceId}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (onFaceReference) {
+                                              onFaceReference(faceId);
+                                            } else {
+                                              setSelectedFaceFilter(faceId);
+                                            }
+                                          }}
+                                          className={cn(
+                                            "flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px]",
+                                            "bg-white/5 hover:bg-white/10 border transition-all"
+                                          )}
+                                          style={{
+                                            borderColor: `${faceColor}30`,
+                                            color: faceColor
+                                          }}
+                                          title={`Filter by ${faceInfo.label}`}
+                                        >
+                                          {faceInfo.label.replace('Types', '').replace('Mapping', '').replace('Architecture', '').trim()}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
                           {/* Asked state indicator */}
                           {cardState.state === 'asked' && (
                             <div className="mt-2 text-xs text-primary italic">
@@ -647,6 +664,14 @@ export function DiagnosticPanelRedesign({
               </div>
             );
           })}
+
+          {/* AI Question Generator */}
+          {onGenerateQuestions && onGeneratedQuestionClick && (
+            <AIQuestionGenerator
+              onGenerateQuestions={onGenerateQuestions}
+              onQuestionClick={onGeneratedQuestionClick}
+            />
+          )}
 
           {/* Dismissed section */}
           {dismissedDiagnostics.length > 0 && (

@@ -20,10 +20,10 @@ export const TOUR_STEPS: Record<'canvas' | 'map' | 'plan', TourStep[]> = {
     { targetId: 'canvas-shortcuts-btn', title: 'Keyboard Shortcuts', content: 'View all keyboard shortcuts and navigation controls here.', position: 'bottom', preAction: 'expandNavbar' },
   ],
   map: [
-    { targetId: 'map-face-selector', title: 'Face Selector', content: 'Select a face of the Hypercube to explore. Each face represents a different dimension of your experience.', position: 'bottom' },
-    { targetId: 'map-insights-panel', title: 'System Insights', content: 'This panel shows AI-generated insights about the current face based on the elements you\'ve tagged on your canvas.', position: 'left' },
+    { targetId: 'map-face-selector', title: 'Face Selector', content: 'Each face is a dimension of your experience, with how developed it is. Pick one to work on it.', position: 'bottom' },
+    { targetId: 'map-insights-panel', title: 'System Insights', content: 'Gaps and tensions in your design. Fix one with the assistant, or add it to Plan as a task.', position: 'left' },
     { targetId: 'map-chat-panel', title: 'AI Chat', content: 'Ask the AI questions about your experience design. The more elements you tag on the canvas, the richer context the AI has to work with.', position: 'left' },
-    { targetId: 'map-cyberdelic-tab', title: 'Cyberdelic Wizard', content: 'The Cyberdelic wizard guides you through deeper experience design patterns and frameworks.', position: 'top' },
+    { targetId: 'map-cyberdelic-tab', title: 'Cyberdelic Assistant', content: 'Talk about the whole experience, or ask for changes. The cube shows what would change before you apply it.', position: 'top' },
     { targetId: 'map-erd-button', title: 'Experience Requirements Document', content: 'When you\'re ready, generate an Experience Requirements Document — a complete presentation of your canvas work to share with stakeholders.', position: 'bottom' },
   ],
   plan: [

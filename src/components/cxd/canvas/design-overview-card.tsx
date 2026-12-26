@@ -13,26 +13,6 @@ const FACE_COLORS: Record<string, string> = {
   contextAndMeaning: "hsl(320 72% 56%)"
 };
 
-// Same hues as FACE_COLORS, decomposed so we can build a glossy two-stop
-// gradient (lighter highlight -> deeper shade) per face instead of a flat fill.
-const FACE_HSL: Record<string, { h: number; s: number; l: number }> = {
-  realityPlanes: { h: 286, s: 72, l: 52 },
-  sensoryDomains: { h: 45, s: 84, l: 54 },
-  presence: { h: 195, s: 78, l: 55 },
-  stateMapping: { h: 160, s: 70, l: 48 },
-  traitMapping: { h: 260, s: 72, l: 58 },
-  contextAndMeaning: { h: 320, s: 72, l: 56 }
-};
-
-function getFaceGradient(faceId: string): string {
-  const c = FACE_HSL[faceId];
-  if (!c) return FACE_COLORS[faceId];
-  const light = `hsl(${c.h} ${Math.min(c.s + 8, 100)}% ${Math.min(c.l + 16, 88)}%)`;
-  const mid = `hsl(${c.h} ${c.s}% ${c.l}%)`;
-  const dark = `hsl(${c.h} ${Math.min(c.s + 6, 100)}% ${Math.max(c.l - 22, 8)}%)`;
-  return `linear-gradient(135deg, ${light} 0%, ${mid} 45%, ${dark} 100%)`;
-}
-
 interface FaceCompletion {
   faceId: string;
   completion: number;
@@ -96,65 +76,22 @@ export function DesignOverviewCard({
   const overviewText = getOverviewText(activeFaces, faces);
 
   return (
-    <div className={cn(
-      "rounded-lg p-4 border border-white/6",
-      "bg-white/[0.02]",
-      className
-    )}>
-      {/* Header */}
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-lg">🔮</span>
-        <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-          Design Overview
-        </h3>
-      </div>
-
-      {/* Overview text */}
-      <p className="text-sm text-foreground/80 leading-relaxed mb-4">
-        {overviewText}
-      </p>
-
-      {/* Progress bar with direct face colors */}
-      <div className="mb-4">
-        <div className="flex items-center gap-2 h-8">
-          {faces.map((face) => (
+    <div className={cn("space-y-2", className)}>
+      <div className="flex items-center gap-1.5" role="img" aria-label={faces.map((f) => `${getFaceName(f.faceId)} ${Math.round(f.completion * 100)}%`).join(", ")}>
+        {faces.map((face) => (
+          <div
+            key={face.faceId}
+            className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10"
+            title={`${getFaceName(face.faceId)}: ${Math.round(face.completion * 100)}%`}
+          >
             <div
-              key={face.faceId}
-              className="relative flex-1 h-8 rounded border overflow-hidden transition-all duration-400"
-              title={`${getFaceName(face.faceId)}: ${Math.round(face.completion * 100)}%`}
-              style={{
-                background: face.isActive
-                  ? getFaceGradient(face.faceId)
-                  : "rgba(255,255,255,0.04)",
-                borderColor: face.isActive
-                  ? `${FACE_COLORS[face.faceId]}AA`
-                  : "rgba(255,255,255,0.08)",
-                boxShadow: face.isActive
-                  ? `0 1px 0 0 rgba(255,255,255,0.25) inset, 0 -6px 10px -4px rgba(0,0,0,0.35) inset, 0 0 10px ${FACE_COLORS[face.faceId]}40`
-                  : "inset 0 0 0 1px rgba(255,255,255,0.05)",
-              }}
-            >
-              {face.isActive && (
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background: "linear-gradient(180deg, rgba(255,255,255,0.35) 0%, rgba(255,255,255,0.08) 30%, rgba(255,255,255,0) 55%, rgba(0,0,0,0.18) 100%)"
-                  }}
-                />
-              )}
-              {face.isActive && (
-                <div
-                  className="absolute -top-1 left-1 right-1 h-2 rounded-full blur-[3px]"
-                  style={{ background: "rgba(255,255,255,0.4)" }}
-                />
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="mt-2 text-xs text-muted-foreground text-right">
-          {activeFaces.length}/6 faces
-        </div>
+              className="h-full rounded-full transition-[width] duration-500"
+              style={{ width: `${Math.min(face.completion, 1) * 100}%`, background: FACE_COLORS[face.faceId] }}
+            />
+          </div>
+        ))}
       </div>
+      <p className="text-xs leading-relaxed text-foreground/75">{overviewText}</p>
     </div>
   );
 }

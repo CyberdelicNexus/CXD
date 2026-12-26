@@ -3,7 +3,7 @@
 // The Map's time axis: pick a stage of the experience and the cube, the face
 // rail and the assistant all follow it. "Whole experience" is the usual view.
 
-import { Fragment, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { HYPERCUBE_FACE_COLORS, SECTION_TO_FACE_TAG } from "@/types/canvas-elements";
 import type { ExperienceFlowStageV2 } from "@/types/cxd-schema";
@@ -21,6 +21,15 @@ interface StageScrubberProps {
 export function StageScrubber({ stages, faces, selectedId, onSelect }: StageScrubberProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const ids = [null, ...stages.map((s) => s.id)];
+
+  // The bar scrolls when space is short; keep the selected stage in sight.
+  useEffect(() => {
+    const list = listRef.current;
+    const chosen = list?.querySelector<HTMLElement>("[aria-checked=true]");
+    if (!list || !chosen) return;
+    const offset = chosen.getBoundingClientRect().left - list.getBoundingClientRect().left;
+    list.scrollTo({ left: list.scrollLeft + offset - (list.clientWidth - chosen.offsetWidth) / 2 });
+  }, [selectedId]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;

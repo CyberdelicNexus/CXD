@@ -59,6 +59,8 @@ interface HypercubeSceneProps {
   selectedEdgeIndex: number | null;
   resonance: { edges: EdgeResonance[]; maxCount: number };
   faceVisuals: Record<string, FaceVisual>;
+  /** Faces a pending proposal would change: outlined until it is applied or discarded. */
+  litFaces: string[];
   onSelectEdge: (index: number) => void;
 }
 
@@ -73,6 +75,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
   selectedEdgeIndex,
   resonance,
   faceVisuals,
+  litFaces,
   onSelectEdge: selectEdge,
 }: HypercubeSceneProps) {
   const rotation = useSyncExternalStore(rotationStore.subscribe, rotationStore.get, rotationStore.get);
@@ -538,6 +541,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
               EDGE_ADJACENT_FACES[selectedEdgeIndex][1] === faceIndex);
           // Dim non-front faces when we have a focused face
           const isPreview = previewFace === faceIndex;
+          const isLit = litFaces.includes(face.id);
           const isDimmed =
             (focusedFaceIndex !== null && !isFocused && !isFrontFace) ||
             (previewFace !== null && !isPreview && !isFrontFace);
@@ -579,6 +583,8 @@ export const HypercubeScene = React.memo(function HypercubeScene({
           const depthFactor = Math.max(0.28, 1 - (centerZ + 200) / 400);
           const faceOpacity = isActive
             ? 0.52 // Active/front face — strongest
+            : isLit
+              ? 0.42 // Would change if the proposal is applied
             : isEdgeAdjacent
               ? 0.44 // Both faces of the selected edge — subtle shared tint
               : isCoreSelected
@@ -604,12 +610,14 @@ export const HypercubeScene = React.memo(function HypercubeScene({
                 fill={`url(#faceGrad-${faceIndex})`}
                 fillOpacity={faceOpacity}
                 stroke={glowColor}
-                strokeWidth={isActive ? "3" : isEdgeAdjacent ? "2" : "1.25"}
-                strokeOpacity={isActive ? 1 : isEdgeAdjacent ? 0.85 : isEmpty ? 0.15 : 0.6}
+                strokeWidth={isLit ? "4" : isActive ? "3" : isEdgeAdjacent ? "2" : "1.25"}
+                strokeOpacity={isActive || isLit ? 1 : isEdgeAdjacent ? 0.85 : isEmpty ? 0.15 : 0.6}
+                // Dashed: proposed, not yet part of the design.
+                strokeDasharray={isLit ? "14 8" : undefined}
                 strokeLinejoin="round"
-                filter={isActive ? filterUrl : undefined}
+                filter={isLit ? "url(#glow-pulsing)" : isActive ? filterUrl : undefined}
                 className={
-                  intensity.glowPattern === "pulsing" && isActive
+                  isLit || (intensity.glowPattern === "pulsing" && isActive)
                     ? "glow-pulsing"
                     : ""
                 }
@@ -642,7 +650,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
               that otherwise wash out against the bright near-face center
             • all 8 inner→outer connecting struts, so the hypercube reads
               as one nested figure while the perspective labels are shown. */}
-      {(interactionMode === "explore" || previewFace !== null) && (
+      {(interactionMode === "explore" || previewFace !== null || (litFaces.length > 0 && focusedFaceIndex === null)) && (
         <g style={{ pointerEvents: "none" }}>
           {/* One filter on the group, not per line: a perfectly horizontal or
               vertical line (a face turned straight on) has a zero-size bounding

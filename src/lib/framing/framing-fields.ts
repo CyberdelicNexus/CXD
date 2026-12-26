@@ -4,6 +4,7 @@
 // the client uses the same list to show before/after, apply and undo.
 
 import {
+  DEFAULT_REALITY_PLANES_V2,
   DEFAULT_STAGE_PRESENCE_TYPES,
   DEFAULT_STAGE_SENSORY_DOMAINS,
   PRESENCE_TYPES,
@@ -163,6 +164,39 @@ export function revalidateFramingEdits(project: CXDProject, edits: FramingEdit[]
 /** The edits that put back what `applied` replaced. */
 export function invertFramingEdits(applied: FramingEdit[]): FramingEdit[] {
   return applied.filter((e) => e.before !== undefined).map((e) => ({ ...e, value: e.before as FramingValue, before: e.value }));
+}
+
+/** A copy of the project with the edits made: what applyFramingEdits would leave behind. */
+export function projectWithFramingEdits(project: CXDProject, edits: FramingEdit[]): CXDProject {
+  return edits.reduce((next, edit) => {
+    const [section, key, sub, leaf] = edit.path.split(".");
+    if (section === "realityPlanes") {
+      const change = sub === "interface" ? { interfaceModality: String(edit.value ?? "") } : { enabled: !!edit.value };
+      return {
+        ...next,
+        realityPlanesV2: (next.realityPlanesV2 || DEFAULT_REALITY_PLANES_V2).map((p) => (p.code === key ? { ...p, ...change } : p)),
+      };
+    }
+    if (section === "stages") {
+      return {
+        ...next,
+        experienceFlowStages: (next.experienceFlowStages || []).map((stage) => {
+          if (stage.id !== key) return stage;
+          if (sub === "narrativeNotes") return { ...stage, narrativeNotes: String(edit.value ?? "") };
+          if (sub === "minutes") return { ...stage, estimatedMinutes: edit.value === null ? null : Number(edit.value) };
+          if (sub === "reality") {
+            const planes = Object.fromEntries(REALITY_PLANES.map((p) => [p.code, stagePlane(stage, p.code)])) as Record<RealityPlaneCode, boolean>;
+            return { ...stage, realityPlanes: { ...planes, [leaf]: !!edit.value } };
+          }
+          if (sub === "presence") return { ...stage, presenceTypes: { ...DEFAULT_STAGE_PRESENCE_TYPES, ...stage.presenceTypes, [leaf]: Number(edit.value) } };
+          return { ...stage, sensoryDomains: { ...DEFAULT_STAGE_SENSORY_DOMAINS, ...stage.sensoryDomains, [leaf]: Number(edit.value) } };
+        }),
+      };
+    }
+    const current = (next as unknown as Record<string, object | undefined>)[section];
+    const value = edit.kind === "percent" ? Number(edit.value) : String(edit.value ?? "");
+    return { ...next, [section]: { ...current, [key]: value } } as CXDProject;
+  }, project);
 }
 
 type StoreState = ReturnType<typeof useCXDStore.getState>;

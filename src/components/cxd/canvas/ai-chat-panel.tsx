@@ -20,6 +20,7 @@ import { useAIChat } from "@/hooks/use-ai-chat";
 import { useCanvasOperations } from "@/hooks/use-canvas-operations";
 import { isActionableMessage } from "@/lib/ai/canvas-operations";
 import { CanvasOperationsPreview } from "./canvas-operations-preview";
+import type { PendingPreview } from "@/lib/map-preview";
 import { useCXDStore } from "@/store/cxd-store";
 import { getElementTitle } from "@/utils/ai-context-aggregator";
 import { useAICredits } from "@/hooks/use-ai-credits";
@@ -204,6 +205,10 @@ interface AIChatPanelProps {
   onInsightConsumed?: () => void;
   provider?: AIProviderKey | ModelId;
   sizeVariant?: "default" | "assistant";
+  /** Fill the space it is given instead of sizing itself to the window. */
+  docked?: boolean;
+  /** Follows the proposals waiting for an answer, so the screen can show them. */
+  onPreviewProposal?: (entryId: string, preview: PendingPreview | null) => void;
   /** Called when a history entry from a different face is clicked */
   onNavigateToFace?: (faceKey: string) => void;
   /** The assistant: enables proposing changes. `focus` says where it was opened from (Canvas when absent). */
@@ -235,6 +240,8 @@ export function AIChatPanel({
   onInsightConsumed,
   provider: providerProp,
   sizeVariant = "default",
+  docked = false,
+  onPreviewProposal,
   onNavigateToFace,
   canvasOps,
   changeRequest,
@@ -246,7 +253,7 @@ export function AIChatPanel({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showNewSessionConfirm, setShowNewSessionConfirm] = useState(false);
-  const chatEndRef = useRef<HTMLDivElement>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
 
   // Track used questions per face to avoid repetition
   const [usedQuestionsByFace, setUsedQuestionsByFace] = useState<Record<string, Set<string>>>({});
@@ -627,7 +634,9 @@ export function AIChatPanel({
   // the end instead of visibly scrolling the whole conversation past.
   const hasAutoScrolledRef = useRef(false);
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: hasAutoScrolledRef.current ? "smooth" : "auto" });
+    // Scrolls the thread itself: scrollIntoView would drag the Map along with it.
+    const thread = threadRef.current;
+    thread?.scrollTo({ top: thread.scrollHeight, behavior: hasAutoScrolledRef.current ? "smooth" : "auto" });
     if (messages.length > 0) hasAutoScrolledRef.current = true;
   }, [messages, isStreaming, proposals.length, ops.isProposing]);
 
@@ -768,9 +777,9 @@ export function AIChatPanel({
             />
           )}
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5 truncate">
-              {faceName}
-              {canvasOps ? (
+            <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5 min-w-0">
+              <span className="truncate">{faceName}</span>
+              {docked ? null : canvasOps ? (
                 <span
                   className="flex-shrink-0 rounded-full border border-violet-400/40 bg-violet-500/15 px-1.5 py-px text-[9px] font-medium uppercase tracking-wide text-violet-200"
                   title="The assistant is in beta. Rate its results with the thumbs on each card: that is what trains it."
@@ -781,7 +790,11 @@ export function AIChatPanel({
                 <MessageSquare className="w-3 h-3 text-muted-foreground flex-shrink-0" />
               )}
             </h2>
-            <p className="text-[10px] text-muted-foreground truncate">
+            <p
+              className="text-[10px] text-muted-foreground truncate"
+              title={docked ? "The assistant is in beta. Rate its results with the thumbs on each card: that is what trains it." : undefined}
+            >
+              {docked && canvasOps && "Beta · "}
               {onCanvas ? semanticRole : focus?.stage ? `${semanticRole} · ${focus.stage.name}` : semanticRole}
             </p>
           </div>
@@ -866,9 +879,11 @@ export function AIChatPanel({
           {onConfigure && (
             <button
               onClick={onConfigure}
+              aria-label="Configure"
+              title="Configure"
               className="px-2.5 py-1 text-xs bg-primary/20 hover:bg-primary/30 text-primary rounded-md transition-colors flex items-center gap-1"
             >
-              Configure
+              <span className={cn(docked && "hidden xl:inline")}>Configure</span>
               <ExternalLink className="w-3 h-3" />
             </button>
           )}
@@ -920,6 +935,7 @@ export function AIChatPanel({
         <>
           {/* Chat Thread */}
           <div
+            ref={threadRef}
             className="chat-scrollbar flex-1 overflow-y-auto overflow-x-hidden px-4 py-3 min-h-[120px]"
           >
             {isLoadingHistory ? (
@@ -1080,6 +1096,7 @@ export function AIChatPanel({
                     entry={entry}
                     onApply={ops.apply}
                     onDiscard={ops.discard}
+                    onPreview={onPreviewProposal}
                     onRefine={ops.isProposing ? undefined : refineBuild}
                     onChangeForm={ops.isProposing ? undefined : changeBuildForm}
                     onRate={rateResult}
@@ -1125,7 +1142,6 @@ export function AIChatPanel({
                   <p className="text-xs text-red-400 px-1">{ops.proposeError}</p>
                 )}
 
-                <div ref={chatEndRef} />
               </div>
             )}
           </div>
@@ -1336,7 +1352,7 @@ export function AIChatPanel({
         borderColor: `hsl(${accentHue} 40% 40% / 0.5)`,
         // Taller now that the map's face selector no longer occupies the top bar;
         // the calc guard keeps it fully on-screen on short viewports.
-        height: "min(76vh, calc(100vh - 140px))",
+        height: docked ? "100%" : "min(76vh, calc(100vh - 140px))",
         transition: "box-shadow 260ms ease, border-color 260ms ease",
         boxShadow: isStreaming
           ? undefined

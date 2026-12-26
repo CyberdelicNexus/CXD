@@ -1009,9 +1009,9 @@ const docSections: DocSection[] = [
               <h3 className="font-semibold text-white mb-2">Default Mode (Sensemaking)</h3>
               <ul className="text-sm text-white/60 space-y-2">
                 <li>• Cube auto-rotates slowly for ambient viewing</li>
-                <li>• Click <strong className="text-white">face buttons</strong> at the top to select a dimension</li>
-                <li>• Selected face rotates to front</li>
-                <li>• Shows tagged elements panel for that dimension</li>
+                <li>• The line under the cube suggests one next step. <strong className="text-white">Work on it</strong> opens that face with a request you can edit before sending</li>
+                <li>• Click a <strong className="text-white">face button</strong> on the left to turn that face to the front and open the assistant beside it</li>
+                <li>• The button under the cube lists the elements tagged to that face</li>
                 <li>• Use <strong className="text-white">arrow keys</strong> to navigate between faces</li>
               </ul>
             </div>
@@ -1061,8 +1061,15 @@ const docSections: DocSection[] = [
             <li className="flex items-start gap-3">
               <div className="w-1.5 h-1.5 rounded-full bg-cyan-400 mt-2 flex-shrink-0" />
               <div>
-                <strong className="text-white">Element Count Badge</strong>
-                <p className="text-sm">Shows how many canvas elements are tagged with each dimension.</p>
+                <strong className="text-white">Percentage and Ring</strong>
+                <p className="text-sm">How developed each face is, from your Framing answers and tagged elements.</p>
+              </div>
+            </li>
+            <li className="flex items-start gap-3">
+              <div className="w-1.5 h-1.5 rounded-full bg-cyan-400 mt-2 flex-shrink-0" />
+              <div>
+                <strong className="text-white">Dashed Outline</strong>
+                <p className="text-sm">A change the assistant proposes. The faces it touches are outlined, with the numbers before and after, until you apply or discard it.</p>
               </div>
             </li>
           </ul>
@@ -1071,7 +1078,7 @@ const docSections: DocSection[] = [
         <div>
           <h2 className="text-2xl font-semibold mb-3 text-white">Working with Tagged Elements</h2>
           <p className="text-white/60 mb-4 leading-relaxed">
-            When you select a face, you'll see all canvas elements tagged with that dimension:
+            Select a face, then open the tagged list under the cube to see its canvas elements:
           </p>
           <ul className="space-y-2 text-white/60">
             <li className="flex items-start gap-3">
@@ -1114,9 +1121,9 @@ const docSections: DocSection[] = [
           <h2 className="text-2xl font-semibold mb-3 text-white">System Insights</h2>
           <p className="text-white/60 mb-4 leading-relaxed">
             Select a face, the Core or a chat to open the System Insights panel. It reviews your design for Balance, Coverage, Coherence, Risk,
-            Opportunity and Integration, and can generate questions you can send to the chat.
+            Opportunity and Integration. Fix an insight with the assistant, add it to Plan as a task, or dismiss it. Its questions are folded underneath.
           </p>
-          <p className="text-sm text-white/50">When a chat is scoped to a face or the Core, the <strong className="text-white/70">Configure</strong> button in its header sits alongside, so you can adjust settings as you read.</p>
+          <p className="text-sm text-white/50">When a chat is scoped to a face or the Core, the <strong className="text-white/70">Configure</strong> button in its header opens that face&apos;s settings, with the cube still in view.</p>
         </div>
 
         <div>

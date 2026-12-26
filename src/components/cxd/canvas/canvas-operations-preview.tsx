@@ -11,7 +11,7 @@
 // Once applied, the same card offers follow-ups that revise what was built in
 // place, instead of the user asking again and getting a second diagram.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
   Check, X, Loader2, Trash2, Shapes, Pencil, Tag, FolderPlus, Link2, CheckSquare, FileText,
@@ -25,6 +25,7 @@ import { translateForApply } from "@/lib/ai/canvas-operations-executor";
 import type { CanvasElement, TaskMetadata } from "@/types/canvas-elements";
 import type { SemanticOp } from "@/types/ai-operations";
 import type { ProposalEntry } from "@/hooks/use-canvas-operations";
+import type { PendingPreview } from "@/lib/map-preview";
 import { MapPreview } from "./map-preview";
 import { formatFramingValue, type FramingEdit } from "@/lib/framing/framing-fields";
 
@@ -54,6 +55,8 @@ interface CanvasOperationsPreviewProps {
   entry: ProposalEntry;
   onApply: (entryId: string, selectedRowIds: Set<string>) => void;
   onDiscard: (entryId: string) => void;
+  /** Told what is switched on while the card waits for an answer, and null once it has one. */
+  onPreview?: (entryId: string, preview: PendingPreview | null) => void;
   /** Revise what this entry built. Absent while another request is running. */
   onRefine?: (entry: ProposalEntry, label: string, instruction: string) => void;
   /** Offer the form chooser again for the same request. */
@@ -144,7 +147,7 @@ function TaskChange({ op, live, ...row }: ChangeRowProps & { op: TaskOp; live?: 
 }
 
 export function CanvasOperationsPreview({
-  entry, onApply, onDiscard, onRefine, onChangeForm, onRate, onUndoFraming, onShowOnCanvas,
+  entry, onApply, onDiscard, onPreview, onRefine, onChangeForm, onRate, onUndoFraming, onShowOnCanvas,
 }: CanvasOperationsPreviewProps) {
   const { proposal } = entry;
   const [checked, setChecked] = useState<Set<string>>(() => new Set(proposal.rows.map((r) => r.rowId)));
@@ -164,6 +167,13 @@ export function CanvasOperationsPreview({
     });
 
   const pending = entry.status === "pending" || entry.status === "applying";
+
+  const entryId = entry.id;
+  useEffect(() => {
+    if (!pending || !onPreview) return;
+    onPreview(entryId, { entryId, proposal, selectedRowIds: checked });
+    return () => onPreview(entryId, null);
+  }, [pending, onPreview, entryId, proposal, checked]);
 
   // What the checked rows would do to the canvas right now. Read through
   // getState(): the card only needs the canvas as it is when the proposal (or

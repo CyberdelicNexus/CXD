@@ -880,7 +880,7 @@ export function HexagonView() {
 
         {/* Right side: Details Panel */}
         <div
-          className={`fixed top-16 right-0 h-[calc(100vh-4rem)] w-[420px] min-w-[360px] max-w-[480px] backdrop-blur-xl border-l border-border shadow-2xl z-40 transition-transform duration-200 ease-out ${
+          className={`fixed top-16 right-0 h-[calc(100vh-4rem)] w-[max(420px,calc(clamp(360px,32vw,480px)+32px))] max-w-full backdrop-blur-xl border-l border-border shadow-2xl z-40 transition-transform duration-200 ease-out ${
             isPanelOpen ? "translate-x-0" : "translate-x-full"
           }`}
           style={{ backgroundColor: panelBgColor }}

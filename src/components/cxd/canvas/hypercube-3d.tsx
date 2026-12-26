@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useMemo,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 import { CXDSectionId } from "@/types/cxd-schema";
@@ -51,14 +52,17 @@ import NextImage from "next/image";
 import { v4 as uuidv4 } from "uuid";
 import { useCXDStore } from "@/store/cxd-store";
 import type { FreeformElement } from "@/types/canvas-elements";
-import type { ExperienceFlowStageV2 } from "@/types/cxd-schema";
+import type { CXDProject, ExperienceFlowStageV2 } from "@/types/cxd-schema";
 import { cn, extractCenterColor, hexToRgba } from "@/lib/utils";
 import { DiagnosticPanelRedesign } from "./diagnostic-panel-redesign";
 import { AIChatPanel, type AssistantChangeRequest } from "./ai-chat-panel";
 import { ERDGenerator } from "./erd-generator";
 import { generateDiagnostics, calculateFaceIntensities } from "@/utils/diagnostic-engine";
 import { calculateStageFaces, type StageFace, type StageFaceId } from "@/utils/stage-scoring";
-import { fixInstruction, fixLabel, insightFace, insightTask } from "@/lib/insight-actions";
+import { fixInstruction, fixLabel, insightFace, insightTask, loadDismissedInsights } from "@/lib/insight-actions";
+import { changedFaces, previewProposal, type FaceChange, type PendingPreview } from "@/lib/map-preview";
+import { CUBE_SIZE, defaultCubeScale, workLayout } from "@/lib/map-layout";
+import { nextStep } from "@/lib/map-next-step";
 import { createTasksFromAI } from "@/lib/ai/task-creation-service";
 import type { AssistantFocus } from "@/lib/ai/assistant-focus";
 import { creditCostFor } from "@/lib/ai-credit-config";
@@ -66,6 +70,7 @@ import { useAICredits } from "@/hooks/use-ai-credits";
 import { useCollaborationContext } from "@/contexts/collaboration-context";
 import { StageScrubber } from "./stage-scrubber";
 import { StageCard } from "./stage-card";
+import { MapReadout } from "./map-readout";
 import { ShimmerGrid } from "@/components/ui/shimmer-grid";
 import type { EnrichedDiagnostic } from "@/types/diagnostics";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -114,6 +119,7 @@ type InteractionMode = "default" | "explore";
 
 const NO_SELECTION: string[] = [];
 const NO_STAGES: ExperienceFlowStageV2[] = [];
+const NO_CHANGES: FaceChange[] = [];
 
 const SECTION_TO_TAG: Record<string, HypercubeFaceTag> = {
   realityPlanes: "Reality Planes",
@@ -460,6 +466,8 @@ const FACE_BLURBS: Record<string, { essence: string; impact: string }> = {
 
 // How long the cube takes to glide to its top-right dock. Nothing waits on it.
 const DOCK_DURATION_MS = 1300;
+/** How long the cube stays on a face the assistant changed before turning back. */
+const SHOW_CHANGE_MS = 1600;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2.5;
 const DEFAULT_ZOOM = 1;
@@ -478,6 +486,24 @@ interface Hypercube3DProps {
   selectedSection: CXDSectionId | null;
   onNavigateToElement?: (elementId: string) => void;
   onPreviewElement?: (element: CanvasElement) => void;
+}
+
+function scoreFaces(project: CXDProject): Record<string, FaceVisual> {
+  const scores = calculateFaceIntensities(project, project?.canvasLayout?.elements || []);
+  return Object.fromEntries(Object.entries(scores).map(([faceId, score]) => [faceId, toFaceVisual(score, faceId)]));
+}
+
+/** The faces that are answered per stage, as they stand at that stage. */
+function atStage(visuals: Record<string, FaceVisual>, stageFaces: Record<StageFaceId, StageFace> | null): Record<string, FaceVisual> {
+  if (!stageFaces) return visuals;
+  const shown = { ...visuals };
+  (Object.entries(stageFaces) as [StageFaceId, StageFace][]).forEach(([faceId, face]) => {
+    shown[faceId] = toFaceVisual(
+      { completion: face.strength, coherence: 1, elementCount: visuals[faceId].elementCount, state: face.strength > 0 ? "active" : "undeveloped" },
+      faceId,
+    );
+  });
+  return shown;
 }
 
 export function Hypercube3D({
@@ -513,7 +539,7 @@ export function Hypercube3D({
   } | null>(null);
   const [hasDragged, setHasDragged] = useState(false);
   const [isPanelOpen, setIsPanelOpen] = useState(true);
-  const [isTaggedRailCollapsed, setIsTaggedRailCollapsed] = useState(false);
+  const [isTaggedListOpen, setIsTaggedListOpen] = useState(false);
 
   // Two-mode interaction system per specification
   // DEFAULT: auto-rotate, non-interactive cube, face buttons are primary
@@ -611,6 +637,16 @@ export function Hypercube3D({
   const lastTimeRef = useRef<number>(0);
 
   const sceneRef = useRef<HTMLDivElement>(null);
+  const [sceneSize, setSceneSize] = useState({ width: 1440, height: 836 });
+  useLayoutEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const measure = () => setSceneSize({ width: scene.clientWidth, height: scene.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scene);
+    return () => observer.disconnect();
+  }, []);
   const animationRef = useRef<number | null>(null);
   const startRotationRef = useRef({ x: 0, y: 0 });
 
@@ -669,12 +705,7 @@ export function Hypercube3D({
   );
 
   // One scoring pass feeds the cube, the rail, the hover card and the overview.
-  const faceVisuals = useMemo(() => {
-    const scores = calculateFaceIntensities(project, project?.canvasLayout?.elements || []);
-    return Object.fromEntries(
-      Object.entries(scores).map(([faceId, score]) => [faceId, toFaceVisual(score, faceId)]),
-    ) as Record<string, FaceVisual>;
-  }, [project]);
+  const faceVisuals = useMemo(() => scoreFaces(project), [project]);
 
   const faceCompletions = useMemo(() => {
     const intensities = faceVisuals;
@@ -698,17 +729,36 @@ export function Hypercube3D({
     [project, stages],
   );
   const activeStageFaces = selectedStage ? stageFaces[selectedStage.id] : null;
-  const shownVisuals = useMemo(() => {
-    if (!activeStageFaces) return faceVisuals;
-    const shown = { ...faceVisuals };
-    (Object.entries(activeStageFaces) as [StageFaceId, StageFace][]).forEach(([faceId, face]) => {
-      shown[faceId] = toFaceVisual(
-        { completion: face.strength, coherence: 1, elementCount: faceVisuals[faceId].elementCount, state: face.strength > 0 ? "active" : "undeveloped" },
-        faceId,
-      );
+  const shownVisuals = useMemo(() => atStage(faceVisuals, activeStageFaces), [activeStageFaces, faceVisuals]);
+
+  // Proposals waiting in the chat. The cube shows the one last touched as if
+  // it had been applied, so the choice is made looking at the design.
+  const [pendingPreviews, setPendingPreviews] = useState<PendingPreview[]>([]);
+  const handlePreviewProposal = useCallback((entryId: string, next: PendingPreview | null) => {
+    setPendingPreviews((current) => {
+      const rest = current.filter((p) => p.entryId !== entryId);
+      return next ? [...rest, next] : rest;
     });
-    return shown;
-  }, [activeStageFaces, faceVisuals]);
+  }, []);
+  const pendingPreview = pendingPreviews[pendingPreviews.length - 1];
+  const selectedStageId = selectedStage?.id;
+  const preview = useMemo(() => {
+    if (!pendingPreview || !project) return null;
+    const next = previewProposal(project, pendingPreview.proposal, pendingPreview.selectedRowIds);
+    const previewStages = Object.fromEntries(
+      (next.project.experienceFlowStages || []).map((s) => [s.id, calculateStageFaces(next.project, s.id)!]),
+    ) as Record<string, Record<StageFaceId, StageFace>>;
+    return {
+      edits: next.edits,
+      stageFaces: previewStages,
+      visuals: atStage(scoreFaces(next.project), selectedStageId ? previewStages[selectedStageId] : null),
+    };
+  }, [pendingPreview, project, selectedStageId]);
+  const faceChanges = useMemo(
+    () => (preview ? changedFaces(shownVisuals, preview.visuals, preview.edits, stages) : NO_CHANGES),
+    [preview, shownVisuals, stages],
+  );
+  const litFaces = useMemo(() => faceChanges.map((c) => c.faceId), [faceChanges]);
 
   const handleFaceReference = useCallback((faceId: string) => {
     const faceIndex = CUBE_FACES.findIndex((f) => f.id === faceId);
@@ -826,6 +876,29 @@ export function Hypercube3D({
     setIsAnimating(true);
     setTargetRotation(REST_ROTATION);
   }, []);
+
+  // Turn the cube to a face the proposal would change, unless the one in front
+  // already is. Once it is settled, linger on the result, then turn back.
+  const firstLit = litFaces.length === 0 || (focusedFaceIndex !== null && litFaces.includes(CUBE_FACES[focusedFaceIndex].id)) ? null : litFaces[0];
+  const turnedForPreviewRef = useRef(false);
+  useEffect(() => {
+    const turnTo = (index: number | null) => {
+      const target = index === null ? REST_ROTATION : getRotationForFace(index);
+      setTargetRotation({ x: target.x, y: nearestAngle(rotation.get().y, target.y) });
+      setIsAnimating(true);
+    };
+    if (firstLit) {
+      turnedForPreviewRef.current = true;
+      turnTo(CUBE_FACES.findIndex((f) => f.id === firstLit));
+      return;
+    }
+    if (!turnedForPreviewRef.current) return;
+    turnedForPreviewRef.current = false;
+    // Closing the chat already sends the cube back to rest.
+    if (interactionMode !== "default" || (focusedFaceIndex === null && !isCoreSelected && !isGeneralChatActive)) return;
+    const timer = setTimeout(() => turnTo(focusedFaceIndex), SHOW_CHANGE_MS);
+    return () => clearTimeout(timer);
+  }, [firstLit, focusedFaceIndex, isCoreSelected, isGeneralChatActive, interactionMode, rotation]);
 
   // Get the current chat key (face id, 'core', or 'general')
   const currentChatKey = useMemo(() => {
@@ -1461,7 +1534,7 @@ export function Hypercube3D({
 
   useEffect(() => {
     if ((!focusedFace && !isCoreSelected) || focusedElementPreviews.length === 0) {
-      setIsTaggedRailCollapsed(false);
+      setIsTaggedListOpen(false);
     }
   }, [focusedFace, isCoreSelected, focusedElementPreviews.length]);
 
@@ -1471,9 +1544,6 @@ export function Hypercube3D({
     return generateFaceSummary(focusedFace, project, focusedTaggedElements);
   }, [focusedFace, project, focusedTaggedElements]);
 
-  // Cube positioning based on selection state
-  // When a face is selected: cube shrinks and moves to top-right as NAVIGATION MAP
-  // Otherwise: cube is centered and visually prominent
   const isDefaultView =
     interactionMode === "default" && focusedFaceIndex === null && !isCoreSelected && !isGeneralChatActive;
   const isDefaultViewRef = useRef(isDefaultView);
@@ -1482,21 +1552,34 @@ export function Hypercube3D({
   // The insights drawer and chat open with the click; the cube docks behind them.
   const hasSelection = focusedFaceIndex !== null || isCoreSelected || isGeneralChatActive;
 
-  const cubePosition = useMemo(() => {
-    const hasFaceSelected = focusedFaceIndex !== null || isCoreSelected || isGeneralChatActive;
+  const layout = useMemo(() => workLayout(sceneSize.width, sceneSize.height, isPanelOpen), [sceneSize, isPanelOpen]);
+  const isWorking = hasSelection && interactionMode === "default";
 
-    if (hasFaceSelected && interactionMode === "default") {
-      // Minimap position: top-right corner, smaller but still 3D (20-30° tilt preserved)
-      return { scale: 0.4, x: "calc(100% - 180px)", y: "140px" };
-    }
-    // Center position for default (no selection) and explore mode
-    // In explore mode, apply zoom level
-    // Default view gets a bigger cube: it is the hero of the page.
-    const baseScale = interactionMode === "explore" || !isDefaultView ? 0.85 : 1.6;
-    const scale =
-      interactionMode === "explore" ? baseScale * exploreZoom : baseScale;
+  const cubePosition = useMemo(() => {
+    // Beside the chat: as large as the space between the rail and the chat allows.
+    if (isWorking) return layout.roomy ? layout.cube : { scale: 0.4, x: "calc(100% - 180px)", y: "140px" };
+    const scale = interactionMode === "explore" ? 0.85 * exploreZoom : defaultCubeScale(sceneSize.height);
     return { scale, x: "50%", y: "50%" };
-  }, [interactionMode, focusedFaceIndex, isCoreSelected, isGeneralChatActive, exploreZoom, isDefaultView]);
+  }, [isWorking, layout, interactionMode, exploreZoom, sceneSize.height]);
+
+  // One suggestion for where to start, shown while nothing is open.
+  const projectId = project?.id;
+  const step = useMemo(
+    () => (isDefaultView && project ? nextStep(project, diagnostics, faceCompletions, loadDismissedInsights(projectId)) : null),
+    [isDefaultView, project, diagnostics, faceCompletions, projectId],
+  );
+  const workOnStep = () => {
+    if (!step) return;
+    if (!step.ask) {
+      enterExploreMode();
+      return;
+    }
+    setSelectedStageId(step.stageId ?? null);
+    const faceIndex = CUBE_FACES.findIndex((f) => f.id === step.faceId);
+    if (faceIndex !== -1) selectFace(faceIndex);
+    else openGeneralChat();
+    setPendingInsightContext({ issueSummary: step.text, dataPoints: {}, suggestedQuestions: [step.ask], relatedFaceIds: [], userQuestion: step.ask } as EnrichedDiagnostic["chatContext"]);
+  };
 
   // Keep directional arrows aligned with the projected minimap cube center.
   const minimapVisualCenterOffset = useMemo(() => {
@@ -1571,7 +1654,7 @@ export function Hypercube3D({
             <span
               className={cn(
                 "overflow-hidden whitespace-nowrap text-xs font-bold uppercase tracking-wide transition-all duration-300 ease-out",
-                isGeneralChatActive || pill
+                pill
                   ? "max-w-[240px] pr-4 opacity-100"
                   : "max-w-0 opacity-0 group-hover:max-w-[160px] group-hover:pr-4 group-hover:opacity-100",
               )}
@@ -1671,7 +1754,8 @@ export function Hypercube3D({
           isCoreSelected={isCoreSelected}
           selectedEdgeIndex={selectedEdgeIndex}
           resonance={resonance}
-          faceVisuals={interactionMode === "explore" ? faceVisuals : shownVisuals}
+          faceVisuals={interactionMode === "explore" ? faceVisuals : preview?.visuals ?? shownVisuals}
+          litFaces={litFaces}
           onSelectEdge={selectEdge}
         />
 
@@ -1754,13 +1838,33 @@ export function Hypercube3D({
         {interactionMode === "default" && stages.length > 0 && (
           <div
             className={cn(
-              "hypercube-ui-panel pointer-events-none absolute bottom-2 right-4 z-30 flex justify-center",
-              isPanelOpen && hasSelection ? "left-[340px]" : "left-4",
+              "hypercube-ui-panel pointer-events-none absolute bottom-2 z-30 flex justify-center",
+              isWorking && !layout.roomy && "hidden",
             )}
+            style={isWorking ? { left: layout.left - 48, width: layout.right - layout.left + 48 } : { left: 16, right: 16 }}
           >
             <div className="pointer-events-auto min-w-0 max-w-full">
-              <StageScrubber stages={stages} faces={stageFaces} selectedId={selectedStage?.id ?? null} onSelect={setSelectedStageId} />
+              <StageScrubber stages={stages} faces={preview?.stageFaces ?? stageFaces} selectedId={selectedStage?.id ?? null} onSelect={setSelectedStageId} />
             </div>
+          </div>
+        )}
+
+        {/* Where to start. A selected stage has its own card with the same offer. */}
+        {step && !selectedStage && (
+          <div
+            className="hypercube-ui-panel absolute left-1/2 z-30 flex w-max max-w-[min(560px,calc(100%-32px))] -translate-x-1/2 items-center gap-3 rounded-full border border-white/12 bg-black/60 py-1.5 pl-5 pr-1.5 shadow-xl backdrop-blur-md"
+            style={{ top: `min(calc(50% + ${Math.round(cubePosition.scale * 150 + 24)}px), calc(100% - 112px))` }}
+            data-tour-id="map-next-step"
+          >
+            <p className="text-sm leading-snug text-white/90">{step.text}</p>
+            <button
+              type="button"
+              onClick={workOnStep}
+              title={step.ask ? "Opens this face with a request you can edit before sending" : "Opens Edge Resonance"}
+              className="flex-shrink-0 whitespace-nowrap rounded-full bg-violet-500/80 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-violet-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+            >
+              {step.ask ? "Work on it" : "Explore"}
+            </button>
           </div>
         )}
 
@@ -1768,10 +1872,10 @@ export function Hypercube3D({
         {isDefaultView && (
           <div className="absolute left-1/2 -translate-x-1/2 z-30 flex items-center gap-3" style={{ top: "max(24px, calc(50% - 330px))" }}>
             <motion.div layoutId="hc-general" layout="position" transition={{ type: "spring", stiffness: 260, damping: 30 }}>
-              {renderGeneralButton(false)}
+              {renderGeneralButton(true)}
             </motion.div>
             <motion.div layoutId="hc-explore" layout="position" transition={{ type: "spring", stiffness: 260, damping: 30 }}>
-              {renderExploreButton(false)}
+              {renderExploreButton(true)}
             </motion.div>
           </div>
         )}
@@ -1788,13 +1892,11 @@ export function Hypercube3D({
             left:
               // On selecting, the rail glides ONCE to where it will sit beside the
               // System Insights drawer; the drawer then slides in to meet it.
-              isPanelOpen && hasSelection
-                ? 336
-                : hasSelection
-                  ? 20
-                  : // Default view and Explore: hug the cube (its half-width grows
-                    // with the scale), leaving room for the hover labels.
-                    `max(20px, calc(50% - ${Math.round(cubePosition.scale * 150 + 210)}px))`,
+              hasSelection
+                ? layout.railLeft - 8
+                : // Default view and Explore: hug the cube (its half-width grows
+                  // with the scale), leaving room for the labels.
+                  `max(12px, calc(50% - ${Math.round(cubePosition.scale * 150 + (isDefaultView ? 250 : 210))}px))`,
           }}
           data-tour-id="map-face-selector"
         >
@@ -1830,6 +1932,10 @@ export function Hypercube3D({
             const textColor = `hsl(${buttonHue} ${Math.min(saturation + 25, 80)}% ${Math.min(lightness + 35, 75)}%)`;
 
             const FaceIcon = FACE_ICONS[face.id] || Box;
+            const developed = Math.round(visualCompletion * 100);
+            const change = faceChanges.find((c) => c.faceId === face.id);
+            const delta = change ? change.after - change.before : 0;
+            const tagged = intensity.elementCount > 0 ? `, ${intensity.elementCount} tagged element${intensity.elementCount === 1 ? "" : "s"}` : "";
 
             return (
               <button
@@ -1847,8 +1953,9 @@ export function Hypercube3D({
                 }}
                 className={cn(
                   "group relative flex items-center h-12 rounded-full border transition-all duration-300",
+                  isDefaultView && "w-[184px]",
                   isFocused && "z-10",
-                  isDimmed && "opacity-50",
+                  isDimmed && !change && "opacity-50",
                   "hover:opacity-100 hover:z-10",
                 )}
                 style={{
@@ -1862,7 +1969,7 @@ export function Hypercube3D({
                       ? "none"
                       : `inset 0 1px 1px hsl(${hue} ${saturation}% 20% / 0.3)`,
                 }}
-                title={`${face.label} - ${face.semanticRole}`}
+                title={`${face.label}: ${face.semanticRole}. ${developed}% developed${tagged}`}
               >
                 {/* Icon zone (fixed circle) */}
                 <span className="relative w-12 h-12 shrink-0 flex items-center justify-center">
@@ -1870,27 +1977,29 @@ export function Hypercube3D({
                     className="w-5 h-5 transition-transform duration-300 group-hover:scale-110"
                     style={{ color: isFocused ? glowColor : textColor } as React.CSSProperties}
                   />
-                  {/* Count badge — anchored to the icon so it doesn't ride the expanding edge */}
-                  {Number.isFinite(intensity.elementCount) &&
-                    intensity.elementCount > 0 && (
-                      <span
-                        className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-0.5 rounded-full flex items-center justify-center text-[10px] font-bold shadow-lg z-20"
-                        style={{
-                          backgroundColor: glowColor,
-                          color: "#000",
-                          boxShadow: `0 0 10px ${glowColor}`,
-                        }}
-                      >
-                        {intensity.elementCount}
-                      </span>
-                    )}
+                  {/* How developed the face is, as a ring filling round the icon */}
+                  <svg aria-hidden viewBox="0 0 48 48" className="pointer-events-none absolute -left-px -top-px h-12 w-12 -rotate-90">
+                    <circle
+                      cx="24" cy="24" r="22.5" fill="none" stroke={glowColor} strokeWidth="2.5" strokeLinecap="round"
+                      pathLength={100} strokeDasharray={`${developed} 100`} opacity={developed > 0 ? 0.9 : 0}
+                      style={{ transition: "stroke-dasharray 0.5s ease" }}
+                    />
+                  </svg>
+                  {change && (
+                    <span
+                      className="absolute -right-1.5 -top-1 z-20 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-black shadow-lg"
+                      style={{ backgroundColor: glowColor }}
+                    >
+                      {delta === 0 ? "•" : delta > 0 ? `+${delta}` : delta}
+                    </span>
+                  )}
                 </span>
-                {/* Label — revealed on hover, pinned open while selected */}
+                {/* Name, always shown until a face is open; then on hover */}
                 <span
                   className={cn(
                     "overflow-hidden whitespace-nowrap text-xs font-bold uppercase tracking-wide transition-all duration-300 ease-out",
-                    isFocused
-                      ? "max-w-[160px] pr-4 opacity-100"
+                    isDefaultView
+                      ? "max-w-[160px] pl-2 opacity-100"
                       : "max-w-0 opacity-0 group-hover:max-w-[160px] group-hover:pr-4 group-hover:opacity-100",
                   )}
                   style={{
@@ -1902,6 +2011,7 @@ export function Hypercube3D({
                 >
                   {face.shortLabel}
                 </span>
+                {isDefaultView && <span className="ml-auto pr-4 text-xs tabular-nums text-white/60">{developed}%</span>}
               </button>
             );
           })}
@@ -1915,6 +2025,7 @@ export function Hypercube3D({
             }}
             className={cn(
               "group relative flex items-center h-12 rounded-full border transition-all duration-300",
+              isDefaultView && "w-[184px]",
               isCoreSelected && "z-10",
               "hover:opacity-100 hover:z-10",
             )}
@@ -1940,8 +2051,8 @@ export function Hypercube3D({
             <span
               className={cn(
                 "overflow-hidden whitespace-nowrap text-xs font-bold uppercase tracking-wide transition-all duration-300 ease-out",
-                isCoreSelected
-                  ? "max-w-[160px] pr-4 opacity-100"
+                isDefaultView
+                  ? "max-w-[160px] pl-2 pr-4 opacity-100"
                   : "max-w-0 opacity-0 group-hover:max-w-[160px] group-hover:pr-4 group-hover:opacity-100",
               )}
               style={{
@@ -2030,18 +2141,19 @@ export function Hypercube3D({
         )}
 
         {/* Directional Navigation Arrows - TRUE 90° cube rotations */}
-        {interactionMode === "default" &&
+        {isWorking && layout.roomy &&
           (focusedFaceIndex !== null || isCoreSelected) && (
             <div
-              className="absolute w-[240px] h-[180px] pointer-events-none z-30"
+              className="absolute pointer-events-none z-10"
               style={{
+                width: cubePosition.scale * CUBE_SIZE + 72,
+                height: cubePosition.scale * CUBE_SIZE + 72,
+                transition: ["left", "top"].map((prop) => `${prop} ${dockMs}ms cubic-bezier(0.55,0,0.2,1)`).join(", "),
                 left: cubePosition.x,
                 top: cubePosition.y,
                 transform: `translate(calc(-50% + ${minimapVisualCenterOffset.x}px), calc(-50% + ${minimapVisualCenterOffset.y}px))`,
               }}
             >
-              {/* Face label below minimap */}
-
               <div className="relative w-full h-full flex items-center justify-center">
                 {/* Arrow Up - rotates cube to bring TOP face to front */}
                 <button
@@ -2079,21 +2191,26 @@ export function Hypercube3D({
                   <ChevronRight className="w-5 h-5 text-foreground/80" />
                 </button>
               </div>
-              <div
-                className="text-center pointer-events-none absolute -bottom-6 left-1/2 -translate-x-1/2 text-indigo-500 w-full"
-              >
-                <p
-                  className={
-                    "text-xs font-semibold text-foreground/90 text-dark-primary"
-                  }
-                >
-                  {focusedFaceIndex !== null
-                    ? CUBE_FACES[focusedFaceIndex]?.label
-                    : "Hypercube"}
-                </p>
-              </div>
             </div>
           )}
+
+        {isWorking && layout.roomy && (
+          <div
+            className="pointer-events-none absolute z-10 flex justify-center px-2"
+            // Just below the lower turn arrow.
+            style={{ left: layout.left, width: layout.right - layout.left, top: `calc(${layout.cube.y} + ${Math.round((layout.cube.scale * CUBE_SIZE) / 2 + 54)}px)` }}
+          >
+            <MapReadout
+              title={focusedFace ? focusedFace.label : isCoreSelected ? "Core" : "Whole experience"}
+              detail={
+                focusedFace
+                  ? `${Math.round(shownVisuals[focusedFace.id].completion * 100)}% developed${selectedStage && focusedFace.id in (activeStageFaces ?? {}) ? ` in ${selectedStage.name}` : ""}`
+                  : selectedStage ? selectedStage.name : ""
+              }
+              changes={faceChanges}
+            />
+          </div>
+        )}
 
         {/* Keyboard hints */}
         <div
@@ -2628,229 +2745,148 @@ export function Hypercube3D({
             );
           })()}
 
-        {/* CENTER PANEL - AI Chatbot + Tagged Elements (bottom-right dock) */}
+        {/* The assistant, docked right so the cube stays in view beside it */}
         {interactionMode === "default" && (focusedFace || isGeneralChatActive || isCoreSelected) && currentChatKey && (
           <motion.div
-            className="absolute inset-0 flex flex-col justify-center pt-[16px] pb-[16px] pointer-events-none z-20"
-            initial={reduceMotion ? false : { opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
+            className="absolute bottom-4 right-4 top-4 z-20"
+            style={{ width: layout.chatWidth }}
+            initial={reduceMotion ? false : { opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.25, ease: "easeOut" }}
           >
-            {/* Main Chat Area. Left padding clears the compact icon rail (more
-                when the System Insights drawer is open). Right padding clears
-                the docked minimap cube + its directional arrows, which sit at
-                cubePosition (~180px from the right edge) with the arrow hit-box
-                extending ~120px further — so the right reserve must stay larger
-                than the left. max-w on the inner frame caps the chat's width. */}
-            <div
-              className={cn(
-                "w-full pointer-events-none overflow-visible px-4 flex justify-center",
-                isPanelOpen
-                  ? "md:pl-[440px] md:pr-[330px] xl:pl-[492px] xl:pr-[340px]"
-                  : "md:pl-[120px] md:pr-[330px] xl:pl-[160px] xl:pr-[340px]",
-              )}
-            >
-              <div className="relative w-full max-w-[1120px]">
-                <div
-                  className={cn(
-                    "relative mx-auto w-full",
-                    (focusedFace || isCoreSelected) && focusedElementPreviews.length > 0
-                      ? "max-w-[860px]"
-                      : "max-w-[820px]",
-                  )}
-                >
-                  <div className="pointer-events-auto" data-tour-id="map-chat-panel">
-                    <AIChatPanel
-                      faceKey={currentChatKey}
-                      projectId={project?.id || ""}
-                      accentHue={chatAccentHue}
-                      faceName={focusedFace ? focusedFace.label : isCoreSelected ? "Core" : "Cyberdelic Assistant"}
-                      semanticRole={focusedFace ? focusedFace.semanticRole : isCoreSelected ? "Holistic integration across all dimensions" : "General experience design guidance"}
-                      faceGlyph={focusedFace ? focusedFace.glyph : isCoreSelected ? GLYPHS.core : null}
-                      faceSummary={focusedFace ? faceSummary : undefined}
-                      onClose={returnToDefault}
-                      onConfigure={
-                        focusedFace
-                          ? () => onSelectSection(focusedFace.id)
-                          : isCoreSelected
-                            ? onCoreClick
-                            : undefined
-                      }
-                      onGenerateERD={
-                        (isGeneralChatActive || isCoreSelected)
-                          ? () => setIsERDOpen(true)
-                          : undefined
-                      }
-                      insightContext={pendingInsightContext}
-                      onInsightConsumed={() => setPendingInsightContext(undefined)}
-                      onNavigateToFace={navigateToFace}
-                      canvasOps={assistantOps}
-                      changeRequest={changeRequest}
-                      onChangeRequestTaken={() => setChangeRequest(undefined)}
-                      sizeVariant={
-                        isGeneralChatActive && !focusedFace && !isCoreSelected
-                          ? "assistant"
-                          : "default"
-                      }
-                    />
-                  </div>
-
-                  {/* Right-side rail: Suggest-tags button above the Tagged Elements window */}
-                  <div className="absolute left-full bottom-0 ml-3 flex flex-col items-start gap-2 pointer-events-none">
-                    {/* Ephemeral status note */}
-                    {suggestNote && (
-                      <div className="px-3 py-2 rounded-lg bg-card/90 backdrop-blur border border-border text-xs text-muted-foreground shadow-lg max-w-[240px]">
-                        {suggestNote}
-                      </div>
-                    )}
-                    {/* AI Suggest Tags — circle that expands on hover, like the face rail */}
-                    {!tagSuggestions && (
-                      <button
-                        onClick={handleSuggestTags}
-                        disabled={suggesting}
-                        className="group pointer-events-auto flex items-center h-11 rounded-full bg-card/85 backdrop-blur border border-fuchsia-500/30 text-fuchsia-300 hover:text-fuchsia-200 hover:bg-fuchsia-500/15 hover:border-fuchsia-500/50 transition-colors duration-300 disabled:opacity-70 disabled:cursor-wait shadow-lg"
-                        title="Suggest hypercube tags for untagged canvas elements"
-                      >
-                        <span className="w-11 h-11 shrink-0 flex items-center justify-center">
-                          {suggesting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Tag className="w-5 h-5" />}
-                        </span>
-                        <span className="max-w-0 opacity-0 group-hover:max-w-[160px] group-hover:pr-4 group-hover:opacity-100 overflow-hidden whitespace-nowrap text-sm font-medium transition-all duration-300 ease-out">
-                          {suggesting ? "Analyzing…" : "Suggest tags"}
-                        </span>
-                      </button>
-                    )}
-
-                    {/* Tagged Elements outside chat on center-right */}
-                    {(focusedFace || isCoreSelected) && focusedElementPreviews.length > 0 && (() => {
-                      const railHue = focusedFace ? focusedFace.tint.hue : 270; // Purple for core
-                      return (
-                        <aside
-                          className={cn(
-                            "pointer-events-auto rounded-2xl border backdrop-blur-sm bg-black/10 overflow-hidden transition-all duration-300",
-                            isTaggedRailCollapsed ? "w-[36px]" : "w-[240px]",
-                          )}
-                          style={{
-                            borderColor: `hsl(${railHue} 40% 45% / 0.35)`,
-                            boxShadow: `0 0 0 1px hsl(${railHue} 55% 55% / 0.18) inset`,
-                          }}
-                        >
-                          <div
-                            className={cn(
-                              "py-2 border-b border-white/10 flex items-center",
-                              isTaggedRailCollapsed
-                                ? "px-1.5 justify-center"
-                                : "px-3 justify-between",
-                            )}
-                          >
-                            {!isTaggedRailCollapsed && (
-                              <h3
-                                className="text-[10px] uppercase tracking-wider font-semibold"
-                                style={{ color: `hsl(${railHue} 45% 62%)` }}
-                              >
-                                Tagged Elements
-                              </h3>
-                            )}
-
-                            <div className="flex items-center gap-2">
-                              {!isTaggedRailCollapsed && (
-                                <span className="text-[10px] text-muted-foreground/60">
-                                  {focusedElementPreviews.length}
-                                </span>
-                              )}
-                              <button
-                                onClick={() =>
-                                  setIsTaggedRailCollapsed((prev) => !prev)
-                                }
-                                className="p-1 rounded-md hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
-                                title={
-                                  isTaggedRailCollapsed
-                                    ? "Expand tagged elements"
-                                    : "Collapse tagged elements"
-                                }
-                                aria-label={
-                                  isTaggedRailCollapsed
-                                    ? "Expand tagged elements"
-                                    : "Collapse tagged elements"
-                                }
-                              >
-                                {isTaggedRailCollapsed ? (
-                                  <ChevronRight className="w-3.5 h-3.5" />
-                                ) : (
-                                  <ChevronLeft className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                            </div>
-                          </div>
-
-                          {isTaggedRailCollapsed ? (
-                            <div className="flex justify-center py-2">
-                              <span
-                                className="text-[10px] font-medium rounded-full px-1.5 py-0.5 border border-white/20 text-muted-foreground/80"
-                                title={`${focusedElementPreviews.length} tagged elements`}
-                              >
-                                {focusedElementPreviews.length}
-                              </span>
-                            </div>
-                          ) : (
-                            <div
-                              className="chat-scrollbar max-h-[min(44vh,calc(100vh-425px))] overflow-y-auto p-2 space-y-2"
-                              style={{
-                                "--chat-scrollbar-hue": railHue,
-                              } as React.CSSProperties}
-                            >
-                              {focusedElementPreviews.map((preview: ElementPreview) => {
-                                const Icon = ELEMENT_TYPE_ICONS[preview.type] || Box;
-                                const element = activeTaggedElements.find(
-                                  (el: CanvasElement) => el.id === preview.id,
-                                );
-                                return (
-                                  <div
-                                    key={preview.id}
-                                    className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-white/15 bg-transparent hover:border-white/30 transition-all group"
-                                    style={{
-                                      borderLeftColor: `hsl(${railHue} 45% 52%)`,
-                                      borderLeftWidth: "2px",
-                                    }}
-                                  >
-                                    <Icon className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
-                                    <span className="text-xs text-foreground truncate">
-                                      {preview.title}
-                                    </span>
-                                    <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
-                                      {element && onPreviewElement && (
-                                        <button
-                                          onClick={() => onPreviewElement(element)}
-                                          className="p-1 rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
-                                          title="Quick View"
-                                        >
-                                          <Eye className="w-3 h-3" />
-                                        </button>
-                                      )}
-                                      {onNavigateToElement && (
-                                        <button
-                                          onClick={() => onNavigateToElement(preview.id)}
-                                          className="p-1 rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
-                                          title="View on Canvas"
-                                        >
-                                          <MapPin className="w-3 h-3" />
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </aside>
-                      );
-                    })()}
-                  </div>
-                </div>
-              </div>
+            <div className="h-full" data-tour-id="map-chat-panel">
+              <AIChatPanel
+                faceKey={currentChatKey}
+                projectId={project?.id || ""}
+                accentHue={chatAccentHue}
+                faceName={focusedFace ? focusedFace.label : isCoreSelected ? "Core" : "Cyberdelic Assistant"}
+                semanticRole={focusedFace ? focusedFace.semanticRole : isCoreSelected ? "Holistic integration across all dimensions" : "General experience design guidance"}
+                faceGlyph={focusedFace ? focusedFace.glyph : isCoreSelected ? GLYPHS.core : null}
+                faceSummary={focusedFace ? faceSummary : undefined}
+                onClose={returnToDefault}
+                onConfigure={
+                  focusedFace
+                    ? () => onSelectSection(focusedFace.id)
+                    : isCoreSelected
+                      ? onCoreClick
+                      : undefined
+                }
+                onGenerateERD={
+                  (isGeneralChatActive || isCoreSelected)
+                    ? () => setIsERDOpen(true)
+                    : undefined
+                }
+                insightContext={pendingInsightContext}
+                onInsightConsumed={() => setPendingInsightContext(undefined)}
+                onNavigateToFace={navigateToFace}
+                canvasOps={assistantOps}
+                docked
+                onPreviewProposal={handlePreviewProposal}
+                changeRequest={changeRequest}
+                onChangeRequestTaken={() => setChangeRequest(undefined)}
+                sizeVariant={
+                  isGeneralChatActive && !focusedFace && !isCoreSelected
+                    ? "assistant"
+                    : "default"
+                }
+              />
             </div>
-
-
           </motion.div>
+        )}
+
+        {/* Under the cube: what is tagged to this face, and tagging what is not */}
+        {isWorking && layout.roomy && (
+          <div
+            className="hypercube-ui-panel pointer-events-none absolute z-20 flex flex-col items-center gap-2"
+            style={{ left: layout.left, width: layout.right - layout.left, bottom: 62 }}
+          >
+            {suggestNote && (
+              <div role="status" className="max-w-[280px] rounded-lg border border-border bg-card/95 px-3 py-2 text-xs text-muted-foreground shadow-lg">
+                {suggestNote}
+              </div>
+            )}
+            {isTaggedListOpen && focusedElementPreviews.length > 0 && (() => {
+              const railHue = focusedFace ? focusedFace.tint.hue : 270; // Purple for core
+              return (
+                <div
+                  id="map-tagged-list"
+                  className="chat-scrollbar pointer-events-auto max-h-[min(44vh,360px)] w-[min(300px,100%)] space-y-2 overflow-y-auto rounded-2xl border bg-card/95 p-2 shadow-2xl backdrop-blur-xl"
+                  style={{
+                    "--chat-scrollbar-hue": railHue,
+                    borderColor: `hsl(${railHue} 40% 45% / 0.35)`,
+                  } as React.CSSProperties}
+                >
+                  {focusedElementPreviews.map((preview: ElementPreview) => {
+                    const Icon = ELEMENT_TYPE_ICONS[preview.type] || Box;
+                    const element = activeTaggedElements.find(
+                      (el: CanvasElement) => el.id === preview.id,
+                    );
+                    return (
+                      <div
+                        key={preview.id}
+                        className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-white/15 bg-transparent hover:border-white/30 transition-all group"
+                        style={{
+                          borderLeftColor: `hsl(${railHue} 45% 52%)`,
+                          borderLeftWidth: "2px",
+                        }}
+                      >
+                        <Icon className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                        <span className="text-xs text-foreground truncate">
+                          {preview.title}
+                        </span>
+                        <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
+                          {element && onPreviewElement && (
+                            <button
+                              onClick={() => onPreviewElement(element)}
+                              className="p-1 rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
+                              title="Quick View"
+                            >
+                              <Eye className="w-3 h-3" />
+                            </button>
+                          )}
+                          {onNavigateToElement && (
+                            <button
+                              onClick={() => onNavigateToElement(preview.id)}
+                              className="p-1 rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
+                              title="View on Canvas"
+                            >
+                              <MapPin className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+            <div className="flex items-center gap-2">
+              {focusedElementPreviews.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsTaggedListOpen((open) => !open)}
+                  aria-expanded={isTaggedListOpen}
+                  aria-controls="map-tagged-list"
+                  className="pointer-events-auto flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-card/85 px-3.5 text-xs font-medium text-foreground/85 shadow-lg backdrop-blur transition-colors hover:bg-white/10"
+                >
+                  <Layers className="h-3.5 w-3.5" /> {focusedElementPreviews.length} tagged
+                  <ChevronUp className={cn("h-3.5 w-3.5 transition-transform", isTaggedListOpen && "rotate-180")} />
+                </button>
+              )}
+              {!tagSuggestions && (
+                <button
+                  type="button"
+                  onClick={handleSuggestTags}
+                  disabled={suggesting}
+                  className="pointer-events-auto flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-fuchsia-500/30 bg-card/85 px-3.5 text-xs font-medium text-fuchsia-300 shadow-lg backdrop-blur transition-colors hover:border-fuchsia-500/50 hover:bg-fuchsia-500/15 hover:text-fuchsia-200 disabled:cursor-wait disabled:opacity-70"
+                  title="Suggest hypercube tags for untagged canvas elements"
+                >
+                  {suggesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Tag className="h-3.5 w-3.5" />}
+                  {suggesting ? "Analyzing…" : "Suggest tags"}
+                </button>
+              )}
+            </div>
+          </div>
         )}
 
       </div>
