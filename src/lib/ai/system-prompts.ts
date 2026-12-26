@@ -351,6 +351,35 @@ ${focus.trim().slice(0, 600)}
 The app calls you the Cyberdelic Assistant, and you are the same assistant in Canvas, Map and Plan. When the designer asks for a change to the canvas, to a Framing answer (senses, presence, planes, states, traits, meaning, audience, stages) or to a task, a separate mechanism proposes it as a card they approve. In conversation, say concretely what you would change and why; never claim a change has already been made.`;
 }
 
+/**
+ * The elements a message names with "@". Comes from the client, so every field
+ * is checked and bounded here.
+ */
+export function getTaggedElementsBlock(tagged: unknown): string {
+  if (!Array.isArray(tagged)) return "";
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const list = (v: unknown, max: number) => (Array.isArray(v) ? v.map((x) => str(x, 80)).filter(Boolean).slice(0, max) : []);
+  const line = (t: Record<string, unknown>) => {
+    const details = [
+      [str(t.type, 30), str(t.where, 80) && `in ${str(t.where, 80)}`].filter(Boolean).join(", "),
+      list(t.faces, 7).length > 0 ? `faces: ${list(t.faces, 7).join(", ")}` : "",
+      str(t.task, 80) && `task: ${str(t.task, 80)}`,
+      str(t.text, 600) && `says: ${str(t.text, 600)}`,
+      list(t.contains, 20).length > 0 ? `contains: ${list(t.contains, 20).join("; ")}` : "",
+    ].filter(Boolean);
+    return `- @${str(t.title, 80)} (${details.join(" | ")})`;
+  };
+  const items = tagged.filter((t): t is Record<string, unknown> => !!t && typeof t === "object" && !!str((t as Record<string, unknown>).title, 80)).slice(0, 12);
+  const now = items.filter((t) => t.earlier !== true).map(line);
+  const earlier = items.filter((t) => t.earlier === true).map(line);
+  if (now.length + earlier.length === 0) return "";
+  return [
+    "## Tagged elements\nThe designer names canvas elements with \"@\". This is what they say now; answer about them specifically.",
+    now.length > 0 ? `In this message:\n${now.join("\n")}` : "",
+    earlier.length > 0 ? `Earlier in this conversation:\n${earlier.join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
 export const MAX_ACTIVE_FRAMEWORK_BRIEFS = 3;
 
 /**

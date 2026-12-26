@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/supabase/server";
 import { getSupabaseAdmin } from "@/supabase/admin";
 import { getModelConfig, getModelInstance, getModelInstanceByModelId, MODEL_ID_MAP } from "@/lib/ai/provider-registry";
-import { getFaceSystemPrompt, getCoreSystemPrompt, getGeneralSystemPrompt, getCanvasSystemPrompt, getActiveFrameworksBlock, getAssistantFocusBlock } from "@/lib/ai/system-prompts";
+import { getFaceSystemPrompt, getCoreSystemPrompt, getGeneralSystemPrompt, getCanvasSystemPrompt, getActiveFrameworksBlock, getAssistantFocusBlock, getTaggedElementsBlock } from "@/lib/ai/system-prompts";
 import { checkRateLimit, recordRequest, acquireConcurrencySlot, releaseConcurrencySlot } from "@/lib/ai/rate-limiter";
 import { canBringOwnKeys, creditCostFor, resolveSelectedModel, type ModelId } from "@/lib/ai-credit-config";
 import { getDailyCreditCap } from "@/lib/ai/cost-tracking";
@@ -43,6 +43,7 @@ export async function POST(request: Request) {
       faceContext,
       canvasSelection,
       focus,
+      taggedElements,
     }: {
       messages: Array<{ id?: string; role: string; parts?: Array<{ type: string; text?: string }>; content?: string }>;
       faceKey: string;
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
       faceContext?: FaceContext;
       canvasSelection?: { count: number; titles: string[] };
       focus?: unknown;
+      taggedElements?: unknown;
     } = body;
 
     if (!rawMessages || !faceKey || !projectContext) {
@@ -257,6 +259,11 @@ export async function POST(request: Request) {
     const focusBlock = getAssistantFocusBlock(focus);
     if (focusBlock) {
       systemPrompt += '\n\n' + focusBlock;
+    }
+
+    const taggedBlock = getTaggedElementsBlock(taggedElements);
+    if (taggedBlock) {
+      systemPrompt += '\n\n' + taggedBlock;
     }
 
     // Frameworks the project was built from: coaching briefs, resolved server-side.

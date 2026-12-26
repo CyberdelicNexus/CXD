@@ -56,6 +56,9 @@ export interface ProposeOptions {
    *  here, deterministically, as a visible red row: the model is only asked to
    *  draw, never trusted to copy dozens of ids into a delete. */
   replaceIds?: string[];
+  /** Elements the request names with "@", and those named earlier in the conversation. */
+  taggedIds?: string[];
+  earlierTaggedIds?: string[];
 }
 
 interface UseCanvasOperationsOptions {
@@ -223,6 +226,8 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
             provider,
             selectedElementIds: opts.targetIds ?? selectedElementIds,
             groundingText: opts.groundingText,
+            taggedIds: opts.taggedIds,
+            earlierTaggedIds: opts.earlierTaggedIds,
             // Refining something just drawn is about those elements, even from Plan.
             planTasksOnly: focus?.surface === "plan" && !opts.targetIds && !opts.replaceIds,
           },

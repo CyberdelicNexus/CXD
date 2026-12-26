@@ -486,9 +486,8 @@ export function getElementTitle(element: CanvasElement): string {
 }
 
 /** The rest of an element's text beyond its title, for the assistant's inventory. */
-export function getElementBody(element: CanvasElement): string {
+export function getElementBody(element: CanvasElement, MAX = 220): string {
   const el = element as any;
-  const MAX = 220;
   switch (element.type) {
     case "freeform": {
       const body = plainText(el.noteBody) || String(el.content || "").split("\n").slice(1).join(" ").trim();

@@ -825,6 +825,10 @@ const docSections: DocSection[] = [
             </li>
             <li className="flex items-start gap-3">
               <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />
+              <span><strong className="text-white">Tag elements</strong> — Type @ and a name to point at a card, task, container or board, as in “make @Welcome ritual shorter”. Shift+Enter starts a new line.</span>
+            </li>
+            <li className="flex items-start gap-3">
+              <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />
               <span><strong className="text-white">Pick a form</strong> — When your request leaves the diagram type open, the assistant proposes forms with a recommendation in front; one click carries on.</span>
             </li>
             <li className="flex items-start gap-3">
@@ -1086,7 +1090,7 @@ const docSections: DocSection[] = [
         </div>
 
         <div>
-          <h2 className="text-2xl font-semibold mb-3 text-white">Ask Hypercube Intelligence</h2>
+          <h2 className="text-2xl font-semibold mb-3 text-white">Ask the Assistant in the Map</h2>
           <p className="text-white/60 mb-4 leading-relaxed">
             Tag canvas elements to a face to give them context, then ask questions and get answers grounded in exactly what you tagged.
           </p>
@@ -1097,7 +1101,7 @@ const docSections: DocSection[] = [
             </li>
             <li className="flex items-start gap-3">
               <div className="w-6 h-6 rounded-full bg-violet-500/20 flex items-center justify-center flex-shrink-0 text-xs text-violet-300">2</div>
-              <span>Open <strong className="text-white">Hypercube Intelligence</strong> to ask about your whole design, or select a face or the Core to scope the chat to it</span>
+              <span>Open the <strong className="text-white">Cyberdelic Assistant</strong> to ask about your whole design, or select a face or the Core to scope the chat to it</span>
             </li>
             <li className="flex items-start gap-3">
               <div className="w-6 h-6 rounded-full bg-violet-500/20 flex items-center justify-center flex-shrink-0 text-xs text-violet-300">3</div>

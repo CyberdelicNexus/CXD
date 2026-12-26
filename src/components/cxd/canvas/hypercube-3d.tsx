@@ -1554,7 +1554,7 @@ export function Hypercube3D({
                 ? "0 0 25px hsl(220 60% 60% / 0.5), 0 0 50px hsl(220 60% 60% / 0.25), inset 0 1px 1px hsl(220 60% 60% / 0.2)"
                 : "inset 0 1px 1px hsl(220 20% 20% / 0.3)",
             }}
-            title="Hypercube"
+            title="Cyberdelic Assistant"
           >
             <span className="w-12 h-12 shrink-0 flex items-center justify-center">
               <NextImage
@@ -1577,7 +1577,7 @@ export function Hypercube3D({
               )}
               style={{ color: "hsl(220 60% 72%)" }}
             >
-              {pill ? "Hypercube Intelligence" : "Hypercube"}
+              {pill ? "Cyberdelic Assistant" : "Assistant"}
             </span>
           </button>
   );
@@ -1764,7 +1764,7 @@ export function Hypercube3D({
           </div>
         )}
 
-        {/* Default view: Hypercube Intelligence + Explore, side by side above the cube */}
+        {/* Default view: assistant + Explore, side by side above the cube */}
         {isDefaultView && (
           <div className="absolute left-1/2 -translate-x-1/2 z-30 flex items-center gap-3" style={{ top: "max(24px, calc(50% - 330px))" }}>
             <motion.div layoutId="hc-general" layout="position" transition={{ type: "spring", stiffness: 260, damping: 30 }}>
@@ -2664,7 +2664,7 @@ export function Hypercube3D({
                       faceKey={currentChatKey}
                       projectId={project?.id || ""}
                       accentHue={chatAccentHue}
-                      faceName={focusedFace ? focusedFace.label : isCoreSelected ? "Core" : "Hypercube Intelligence"}
+                      faceName={focusedFace ? focusedFace.label : isCoreSelected ? "Core" : "Cyberdelic Assistant"}
                       semanticRole={focusedFace ? focusedFace.semanticRole : isCoreSelected ? "Holistic integration across all dimensions" : "General experience design guidance"}
                       faceGlyph={focusedFace ? focusedFace.glyph : isCoreSelected ? GLYPHS.core : null}
                       faceSummary={focusedFace ? faceSummary : undefined}

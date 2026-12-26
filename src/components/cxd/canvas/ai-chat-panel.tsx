@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { memo, useEffect, useRef, useState, useCallback, useMemo } from "react";
 import {
   MessageSquare,
-  Send,
   Sparkles,
   ExternalLink,
   X,
@@ -31,6 +30,7 @@ import type { ModelId } from "@/lib/ai-credit-config";
 import { formatCompletion, clampToUnit } from "@/lib/display-utils";
 import { classifyResponse } from "@/lib/ai/ai-response-classifier";
 import { AIActionBar } from "./ai-action-bar";
+import { AssistantComposer } from "./assistant-composer";
 import { AssistantFormChooser } from "./assistant-form-chooser";
 import { AssistantHome, type QuickActionMode } from "./assistant-home";
 import { logAssistantEvent, sendAssistantEvent, snapshotBuild } from "@/lib/ai/assistant-feedback";
@@ -38,6 +38,7 @@ import { getFullProjectContext } from "@/utils/ai-context-aggregator";
 import { creditCostFor } from "@/lib/ai-credit-config";
 import { tidyLayout, connectInOrder } from "@/lib/ai/canvas-tools";
 import { setAssistantThinking } from "@/lib/ai/assistant-build";
+import { describeTagged, isTaggable, splitByLabels, tagLabel, withoutTags, type ElementTag } from "@/lib/ai/assistant-tags";
 import { describeFocus, focusLabel, type AssistantFocus } from "@/lib/ai/assistant-focus";
 import {
   allDiagramForms, describeStyle, explicitForm, fetchFormOptions, isDrawRequest, needsFormChoice,
@@ -55,6 +56,20 @@ interface PendingDraw {
   /** Send the text to the chat instead when the model reads it as conversation. */
   fallbackToChat: boolean;
 }
+
+/** A sent message, with the elements it tagged picked out. */
+const UserMessageText = memo(function UserMessageText({ content }: { content: string }) {
+  const parts = useMemo(() => {
+    if (!content.includes("@")) return [{ text: content, tag: false }];
+    const elements = useCXDStore.getState().getCurrentProject()?.canvasLayout?.elements || [];
+    return splitByLabels(content, elements.filter(isTaggable).map(tagLabel));
+  }, [content]);
+  return (
+    <span className="whitespace-pre-wrap">
+      {parts.map((part, i) => (part.tag ? <span key={i} className="font-medium text-violet-300">{part.text}</span> : part.text))}
+    </span>
+  );
+});
 
 const APPLY_ANSWER_INSTRUCTION =
   "Put this answer on the canvas. If it describes concrete changes to existing elements, apply those. Otherwise draw its content as ONE diagram in the form that fits it.";
@@ -308,11 +323,30 @@ export function AIChatPanel({
     error,
     input,
     setInput,
-    handleSubmit,
     starMessage,
     newSession,
     isLoadingHistory,
   } = useAIChat({ faceKey, projectId, provider, enabled: true, faceLabel: faceName, faceHue: accentHue, extraContext });
+
+  // Elements named with "@" in the message being written, and earlier in this
+  // conversation: a follow-up like "make it shorter" still means that card.
+  const [tags, setTags] = useState<ElementTag[]>([]);
+  const threadTagsRef = useRef<string[]>([]);
+  useEffect(() => {
+    setTags([]);
+    threadTagsRef.current = [];
+  }, [projectId, faceKey]);
+
+  /** Send to the chat with what the tagged elements say right now. */
+  const say = useCallback(
+    (text: string, taggedIds: string[] = []) => {
+      const state = useCXDStore.getState();
+      const elements = state.getCurrentProject()?.canvasLayout?.elements || [];
+      const taggedElements = describeTagged(taggedIds, elements, state.activeBoardId ?? null, threadTagsRef.current);
+      sendMessage(text, taggedElements.length > 0 ? { taggedElements } : undefined);
+    },
+    [sendMessage],
+  );
 
   const [actMode, setActMode] = useState(false);
   // Per-project assistant preferences (this browser): ask the form first, saved style.
@@ -365,20 +399,22 @@ export function AIChatPanel({
    * chooser if the user wants to be asked, applied directly if they do not.
    */
   const requestDraw = useCallback(
-    (instruction: string, opts: { subject?: string; formSource?: string; propose?: ProposeOptions; fallbackToChat?: boolean } = {}) => {
+    (instruction: string, opts: { subject?: string; formSource?: string; propose?: ProposeOptions; fallbackToChat?: boolean; wording?: string } = {}) => {
       const subject = opts.subject ?? instruction;
       const fallbackToChat = opts.fallbackToChat ?? false;
       const propose: ProposeOptions = { ...opts.propose, label: opts.propose?.label ?? subject };
       const formSource = opts.formSource ?? instruction;
       const run = (extra: ProposeOptions = {}) =>
         void ops.propose(instruction, { ...propose, ...extra }).then((outcome) => {
-          if (outcome !== "proposed" && fallbackToChat) sendMessage(subject);
+          if (outcome !== "proposed" && fallbackToChat) say(subject, propose.taggedIds);
         });
 
       // A form named in the request is the answer; nothing to ask or suggest.
-      const named = explicitForm(instruction);
+      // Judged on the user's wording: an element called "Peak flow" is not a form.
+      const wording = opts.wording ?? instruction;
+      const named = explicitForm(wording);
       if (named) return run({ form: named });
-      if (opts.formSource === undefined && !needsFormChoice(instruction)) return run();
+      if (opts.formSource === undefined && !needsFormChoice(wording)) return run();
 
       setChoosingForm(true);
       void fetchFormOptions(formSource).then((suggestion) => {
@@ -393,7 +429,7 @@ export function AIChatPanel({
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [prefs.askForm, ops.propose],
+    [prefs.askForm, ops.propose, say],
   );
 
   /**
@@ -403,31 +439,36 @@ export function AIChatPanel({
    * anything else is a fresh request.
    */
   const routeCanvasText = useCallback(
-    (text: string) => {
+    (text: string, textTags: ElementTag[] = []) => {
       setPendingDraw(null);
+      const wording = withoutTags(text, textTags);
+      const taggedIds = textTags.map((t) => t.id);
+      const tagged: ProposeOptions = { taggedIds, earlierTaggedIds: threadTagsRef.current };
       // Away from the Canvas most changes are to the design itself, so the
       // question "which diagram form?" is only asked for an outright drawing.
-      if (!onCanvas && !isDrawRequest(text)) {
-        void ops.propose(text).then((outcome) => {
-          if (outcome !== "proposed") sendMessage(text);
+      if (!onCanvas && !isDrawRequest(wording)) {
+        void ops.propose(text, tagged).then((outcome) => {
+          if (outcome !== "proposed") say(text, taggedIds);
         });
         return;
       }
-      if (reworksSelection(text, selectionIdsRef.current.length)) {
-        const ids = selectionIdsRef.current;
+      // Naming elements is more specific than having some selected.
+      const subjectIds = taggedIds.length > 0 ? taggedIds : selectionIdsRef.current;
+      if (reworksSelection(wording, subjectIds.length)) {
+        const ids = subjectIds;
         const { elements } = liveCanvasRef.current();
         const picked = elements.filter((el) => ids.includes(el.id));
         const described = picked.map((el) => `- ${getElementTitle(el)}${el.hypercubeTags?.length ? ` [tags: ${el.hypercubeTags.join(", ")}]` : ""}`).join("\n");
         requestDraw(
-          `${text}\n\nThis request is about the ${ids.length} selected elements. Rebuild them as the requested diagram: keep every element's exact title, content and tags, and keep their relationships. Do not invent new content.`,
-          { subject: text, formSource: `${text}\n${described}`, propose: { replaceIds: ids }, fallbackToChat: true },
+          `${text}\n\nThis request is about the ${ids.length} ${taggedIds.length > 0 ? "tagged" : "selected"} elements. Rebuild them as the requested diagram: keep every element's exact title, content and tags, and keep their relationships. Do not invent new content.`,
+          { subject: text, formSource: `${text}\n${described}`, propose: { ...tagged, replaceIds: ids }, fallbackToChat: true, wording },
         );
         return;
       }
-      requestDraw(text, { fallbackToChat: true });
+      requestDraw(text, { fallbackToChat: true, propose: tagged, wording });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [requestDraw, onCanvas, ops.propose, sendMessage],
+    [requestDraw, onCanvas, ops.propose, say],
   );
 
   // A request from outside the panel waits its turn, runs once, and answers in
@@ -441,7 +482,7 @@ export function AIChatPanel({
     setPendingDraw(null);
     ops.clearProposeError();
     void ops.propose(instruction, { label }).then((outcome) => {
-      if (outcome === "empty") sendMessage(label);
+      if (outcome === "empty") say(label);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [changeRequest, ops.isProposing, isStreaming]);
@@ -454,11 +495,11 @@ export function AIChatPanel({
       // shows where the suggestions are wrong.
       const suggestedForm = draw.options[0]?.id;
       void ops.propose(draw.instruction, { ...draw.propose, ...(form ? { form } : {}), ...(suggestedForm ? { suggestedForm } : {}) }).then((outcome) => {
-        if (outcome !== "proposed" && draw.fallbackToChat) sendMessage(draw.subject);
+        if (outcome !== "proposed" && draw.fallbackToChat) say(draw.subject, draw.propose.taggedIds);
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pendingDraw, ops.propose],
+    [pendingDraw, ops.propose, say],
   );
 
   /** Ids from a build that are still on the canvas. */
@@ -533,7 +574,7 @@ export function AIChatPanel({
   }, [provider, projectId, stillThere]);
 
   /** Start a quick action from the new-chat menu. */
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const runQuickAction = useCallback(
     (mode: QuickActionMode, text: string) => {
       if (mode === "compose") {
@@ -551,11 +592,11 @@ export function AIChatPanel({
       if (mode === "canvas") {
         routeCanvasText(text);
       } else {
-        sendMessage(text);
+        say(text);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isStreaming, ops.isProposing, routeCanvasText, sendMessage, setInput],
+    [isStreaming, ops.isProposing, routeCanvasText, say, setInput],
   );
   // Selection tools. Both free ones run locally with no model call.
   const selectionIds = canvasOps?.selectedElementIds ?? [];
@@ -640,24 +681,28 @@ export function AIChatPanel({
   }, [isExpanded]);
 
   const onSubmit = useCallback(
-    (e?: React.FormEvent) => {
-      if (e) e.preventDefault();
+    () => {
       if (isStreaming || ops.isProposing) return;
       const text = input.trim();
       if (!text) return;
+      const sentTags = tags;
+      const wording = withoutTags(text, sentTags);
+      setTags([]);
       // A failure notice belongs to the turn that produced it.
       ops.clearProposeError();
       // Canvas assistant only: route change requests to the operations path.
       // "empty" (model read it as conversation) and "failed" both fall through
       // to the chat stream, so a message is never silently swallowed.
-      if (canvasOps && (actMode || isActionableMessage(text) || isDrawRequest(text))) {
+      if (canvasOps && (actMode || isActionableMessage(wording) || isDrawRequest(wording))) {
         setInput("");
-        routeCanvasText(text);
-        return;
+        routeCanvasText(text, sentTags);
+      } else {
+        say(text, sentTags.map((t) => t.id));
       }
-      handleSubmit(e);
+      const sentIds = sentTags.map((t) => t.id);
+      threadTagsRef.current = [...threadTagsRef.current.filter((id) => !sentIds.includes(id)), ...sentIds].slice(-6);
     },
-    [handleSubmit, isStreaming, input, canvasOps, actMode, ops, routeCanvasText, setInput],
+    [say, isStreaming, input, tags, canvasOps, actMode, ops, routeCanvasText, setInput],
   );
 
   /** Submit a prompt chip through the same routing as typed text. */
@@ -669,15 +714,16 @@ export function AIChatPanel({
         routeCanvasText(text);
         return;
       }
-      sendMessage(text);
+      say(text);
     },
-    [isStreaming, ops, canvasOps, actMode, routeCanvasText, sendMessage],
+    [isStreaming, ops, canvasOps, actMode, routeCanvasText, say],
   );
 
   const handleNewSession = useCallback(async () => {
     setShowNewSessionConfirm(false);
     setShowHistory(false);
     // Don't reset questions - let them rotate through all 9 across sessions
+    threadTagsRef.current = [];
     await newSession();
   }, [newSession]);
 
@@ -928,10 +974,10 @@ export function AIChatPanel({
                           msg.role === "user" ? "justify-end" : "justify-start",
                         )}
                       >
-                        <div className="relative">
+                        <div className="relative max-w-[85%]">
                           <div
                             className={cn(
-                              "max-w-[80%] rounded-xl px-4 py-2.5 text-sm leading-relaxed break-words [overflow-wrap:anywhere]",
+                              "rounded-xl px-4 py-2.5 text-sm leading-relaxed break-words [overflow-wrap:anywhere]",
                               msg.role === "user"
                                 ? "text-foreground rounded-br-sm border"
                                 : "text-foreground/90 border rounded-bl-sm",
@@ -957,7 +1003,7 @@ export function AIChatPanel({
                                 streaming={msg.id === streamingMessageId}
                               />
                             ) : (
-                              msg.content
+                              <UserMessageText content={msg.content} />
                             )}
                           </div>
                           {msg.role === "assistant" && (
@@ -1111,7 +1157,7 @@ export function AIChatPanel({
                       setInput(suggestion);
                       // Auto-send the prompt
                       setTimeout(() => {
-                        handleSubmit();
+                        say(suggestion);
                       }, 50);
                     }}
                     disabled={isStreaming}
@@ -1210,62 +1256,32 @@ export function AIChatPanel({
           )}
 
           {/* Chat Input */}
-          <div className="px-4 py-2.5 border-t border-border flex-shrink-0">
-            <form onSubmit={onSubmit} className="flex items-center gap-2">
-              <input
-                ref={inputRef}
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onFocus={() => setIsFocused(true)}
-                onBlur={() => setIsFocused(false)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    onSubmit();
-                  }
-                }}
-                placeholder={
-                  canvasOps && !onCanvas
-                    ? focus?.surface === "plan"
-                      ? "Ask, or say what to change in your plan..."
-                      : `Ask, or say what to change${focusLabel(focus) ? ` in ${focusLabel(focus)}` : ""}...`
-                    : canvasOps
-                    ? "Ask, or say what to change..."
-                    : isGeneral
-                    ? "Ask about your experience design..."
-                    : faceKey === "core"
-                      ? "Ask about core integration..."
-                      : `Ask about ${faceName.toLowerCase()}...`
-                }
-                disabled={isStreaming}
-                className="flex-1 bg-white/5 border border-border/50 rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary/50 focus:border-transparent transition-all disabled:opacity-50"
-                style={{
-                  "--tw-ring-color": `hsl(${accentHue} 40% 50%)`,
-                } as React.CSSProperties}
-              />
-              <button
-                type="submit"
-                disabled={!input.trim() || isStreaming}
-                className={cn(
-                  "p-2 rounded-lg transition-all flex-shrink-0",
-                  input.trim() && !isStreaming
-                    ? "bg-primary/20 hover:bg-primary/30 text-primary"
-                    : "bg-white/5 text-muted-foreground/30 cursor-not-allowed",
-                )}
-                style={
-                  input.trim() && !isStreaming
-                    ? {
-                      backgroundColor: `hsl(${accentHue} 30% 25% / 0.5)`,
-                      color: `hsl(${accentHue} 50% 70%)`,
-                    }
-                    : undefined
-                }
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            </form>
-          </div>
+          <AssistantComposer
+            value={input}
+            onChange={setInput}
+            tags={tags}
+            onTagsChange={setTags}
+            onSubmit={onSubmit}
+            placeholder={
+              canvasOps && !onCanvas
+                ? focus?.surface === "plan"
+                  ? "Ask, or say what to change in your plan..."
+                  : `Ask, or say what to change${focusLabel(focus) ? ` in ${focusLabel(focus)}` : ""}...`
+                : canvasOps
+                ? "Ask, or say what to change..."
+                : isGeneral
+                ? "Ask about your experience design..."
+                : faceKey === "core"
+                  ? "Ask about core integration..."
+                  : `Ask about ${faceName.toLowerCase()}...`
+            }
+            busy={isStreaming || ops.isProposing}
+            accentHue={accentHue}
+            canTag={!!canvasOps}
+            selectedIds={selectionIds}
+            onFocusChange={setIsFocused}
+            inputRef={inputRef}
+          />
         </>
       )}
     </>

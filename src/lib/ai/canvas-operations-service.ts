@@ -6,6 +6,7 @@ import { useCXDStore } from "@/store/cxd-store";
 import { getFullProjectContext, buildCanvasInventory } from "@/utils/ai-context-aggregator";
 import type { SanitizedProposal } from "@/types/ai-operations";
 import type { CanvasElement } from "@/types/canvas-elements";
+import { tagInstruction } from "@/lib/ai/assistant-tags";
 
 export interface ProposeResult {
   success: boolean;
@@ -22,7 +23,7 @@ function isPlanTask(el: CanvasElement): boolean {
 
 export async function proposeCanvasOperations(
   instruction: string,
-  options: { provider?: string; selectedElementIds?: string[]; groundingText?: string; planTasksOnly?: boolean } = {},
+  options: { provider?: string; selectedElementIds?: string[]; groundingText?: string; planTasksOnly?: boolean; taggedIds?: string[]; earlierTaggedIds?: string[] } = {},
 ): Promise<ProposeResult> {
   try {
     if (!instruction || !instruction.trim()) {
@@ -45,11 +46,20 @@ export async function proposeCanvasOperations(
     const visible = options.planTasksOnly
       ? elements.filter(isPlanTask)
       : elements.filter((el) => (el.boardId ?? null) === activeBoardId && !el.inInbox && el.surface !== "hypercube");
-    const inventory = buildCanvasInventory(visible, options.selectedElementIds || [], edges);
+    // A tagged element counts as selected: that marks it for the model and keeps it when the list is cut.
+    const tagged = options.taggedIds || [];
+    const changeable = new Set(visible.map((el) => el.id));
+    const selected = Array.from(new Set([...tagged.filter((id) => changeable.has(id)), ...(options.selectedElementIds || [])]));
+    const inventory = buildCanvasInventory(visible, selected, edges);
+    // Past the cap an element is not in the list the model gets, so it cannot be a target either.
+    const listed = new Set(inventory.elements.map((el) => el.id));
+    const tagNote = tagInstruction(tagged, options.earlierTaggedIds || [], elements, listed);
 
-    const fullInstruction = options.groundingText
-      ? `${instruction.trim()}\n\nGround the changes on this assistant answer:\n${options.groundingText.slice(0, 6000)}`
-      : instruction.trim();
+    const fullInstruction = [
+      instruction.trim(),
+      tagNote,
+      options.groundingText ? `Ground the changes on this assistant answer:\n${options.groundingText.slice(0, 6000)}` : "",
+    ].filter(Boolean).join("\n\n");
 
     const response = await fetch("/api/ai/canvas-operations", {
       method: "POST",

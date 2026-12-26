@@ -67,7 +67,8 @@ interface UseAIChatOptions {
 
 interface UseAIChatReturn {
   messages: AIChatMessage[];
-  sendMessage: (content: string) => void;
+  /** `context` is sent with this message only (e.g. the elements tagged in it). */
+  sendMessage: (content: string, context?: Record<string, unknown>) => void;
   isStreaming: boolean;
   error: Error | undefined;
   input: string;
@@ -314,10 +315,10 @@ export function useAIChat({
   );
 
   const sendMessage = useCallback(
-    (content: string) => {
+    (content: string, context?: Record<string, unknown>) => {
       if (!enabled || !content.trim()) return;
       setInput("");
-      sdkSendMessage({ text: content });
+      sdkSendMessage({ text: content }, context ? { body: context } : undefined);
     },
     [enabled, sdkSendMessage],
   );
