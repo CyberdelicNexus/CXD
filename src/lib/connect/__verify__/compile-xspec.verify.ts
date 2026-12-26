@@ -54,6 +54,14 @@ const legacy: CXDProject = { ...empty, experienceFlowStages: undefined, realityP
 legacy.experienceFlow = { ...legacy.experienceFlow, peak: { ...legacy.experienceFlow.peak, narrativeNotes: 'Old notes' } };
 check(compileXSpec(legacy).flow.stages.find((s) => s.id === 'peak')?.narrative === 'Old notes', 'a legacy project falls back to the keyed stages');
 const base = { x: 0, y: 0, width: 10, height: 10, zIndex: 1 };
+const older = compileXSpec({ ...empty, canvasLayout: { elements: [{ ...base, id: 'both', type: 'text', content: 'Kept once' }], edges: [], boards: [{
+  id: 'b1', parentBoardId: null, title: 'Older board', createdAt: '', updatedAt: '',
+  nodes: [{ ...base, id: 'o1', type: 'text', content: 'Only in the older board' }, { ...base, id: 'both', type: 'text', content: 'Kept once' }],
+  edges: [{ id: 'oe', fromNodeId: 'o1', toNodeId: 'both' } as never],
+}] } });
+const olderText = JSON.stringify(older.canvas.sections);
+check(older.canvas.sections.some((x) => x.label === 'Older board') && olderText.split('Kept once').length === 2, 'boards stored the older way are read, without duplicates');
+check(older.canvas.relations.length === 1, 'and so are their connections');
 const bad = compileXSpec({ ...empty, canvasLayout: { edges: [], elements: [
   { ...base, id: 'i1', type: 'image', src: 'data:image/png;base64,AAAA' },
   { ...base, id: 'i2', type: 'link', url: 'javascript:alert(1)', linkMode: 'bookmark' },
