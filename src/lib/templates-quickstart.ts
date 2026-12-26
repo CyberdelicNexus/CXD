@@ -13,6 +13,7 @@ import type {
   ElementStyle,
 } from '@/types/canvas-elements';
 import type { TemplateDefinition } from './templates';
+import { HEX } from './hexagon-gradients';
 
 // ─── Quickstart templates (design-system generation) ─────────────────────────
 //
@@ -43,12 +44,11 @@ export const containerStyle: ElementStyle = {
   bgColor: 'rgba(255,255,255,0.03)',
 };
 
-// Note fills — the shared dark-gradient families (PRESET_COLORS palette) plus
-// the two bespoke warm "polarity" gradients proven in framing-to-canvas.
-export const WARM_SUN = 'linear-gradient(135deg, #4A2E05 0%, #92400E 60%, #1a0f02 100%)';
-export const WARM_FIRE = 'linear-gradient(135deg, #450A0A 0%, #991B1B 60%, #1a0505 100%)';
+// Note fills, all taken from PRESET_COLORS and matching the fills
+// framing-to-canvas gives the notes it spawns.
+export const NOTE_PURPLE = 'linear-gradient(135deg, #24113D 0%, #3D1E66 100%)';
+export const NOTE_ROYAL = 'linear-gradient(135deg, #1B1024 0%, #351A45 100%)';
 export const NOTE_TEAL = 'linear-gradient(135deg, #11202D 0%, #1E3E4D 100%)';
-export const NOTE_ROSE = 'linear-gradient(135deg, #3B0764 0%, #831843 100%)';
 export const NOTE_VIOLET = 'linear-gradient(135deg, #1A1230 0%, #2B1C52 100%)';
 export const NOTE_EMERALD = 'linear-gradient(135deg, #0F2230 0%, #0F3A3A 100%)';
 
@@ -285,7 +285,7 @@ export function personaInterior(prefix: string, boardRef: string, name: string):
     storyboard(`${prefix}-p`, 60, 140, 260, 250),
     note(`${prefix}-bio`, 400, 140, 'Bio', '🙂', NOTE_TEAL, 'Who are they? Age, role, context.'),
     note(`${prefix}-goal`, 700, 140, 'Goals', '🎯', NOTE_EMERALD, 'What are they trying to achieve?'),
-    note(`${prefix}-pain`, 1000, 140, 'Pain Points', '😖', NOTE_ROSE, 'What gets in their way today?'),
+    note(`${prefix}-pain`, 1000, 140, 'Pain Points', '😖', NOTE_ROYAL, 'What gets in their way today?'),
   ]);
 }
 
@@ -313,21 +313,21 @@ const intentionCore: TemplateDefinition = {
     title('qic-title', 40, 40, 'Intention Core', 'linear-gradient(90deg, #C084FC, #F472B6)'),
     caption('qic-cap', 40, 88, 'Anchor the experience: what pulls people in, what you refuse to build, and the evidence behind both. Click any card to edit it.'),
     block('qic-hub', 'intentionCore', 'Intention Core', 40, 160),
-    note('qic-n1', 550, 160, 'Design Incentives', '🔆', WARM_SUN, 'What draws people in? List the pulls, promises, and rewards.'),
-    note('qic-n2', 550, 520, 'Antivision', '🔥', WARM_FIRE, 'What must this never become? Name the failure modes to design against.'),
+    note('qic-n1', 550, 160, 'Design Incentives', '🔆', NOTE_PURPLE, 'What draws people in? List the pulls, promises, and rewards.'),
+    note('qic-n2', 550, 520, 'Antivision', '🔥', NOTE_ROYAL, 'What must this never become? Name the failure modes to design against.'),
     container('qic-evidence', 900, 160, 300, 560, 'Evidence', 'violet', false),
     doc('qic-d1', 1000, 250, 'Interviews', 'qic-evidence'),
     doc('qic-d2', 1000, 410, 'References', 'qic-evidence'),
     doc('qic-d3', 1000, 570, 'Prior Art', 'qic-evidence'),
     divider('qic-vdiv', 1290, 160, 1290, 720, 'rgba(139,92,246,0.25)'),
-    board('qic-b1', 1360, 160, 'Research', '#8B5CF6'),
-    board('qic-b2', 1360, 450, 'Inspiration', '#EC4899'),
+    board('qic-b1', 1360, 160, 'Research', HEX.violet),
+    board('qic-b2', 1360, 450, 'Inspiration', HEX.pink),
     // Multilayer: pre-seeded interiors behind the hexagons
     ...researchInterior('qici-r', 'qic-b1-child'),
     ...inspirationInterior('qici-i', 'qic-b2-child'),
   ] as CanvasElement[],
   edges: [
-    edge('qic-e1', 'qic-hub', 'qic-n1', 'sunset'),
+    edge('qic-e1', 'qic-hub', 'qic-n1', 'violet'),
     edge('qic-e2', 'qic-hub', 'qic-n2', 'rose'),
     edge('qic-e3', 'qic-n1', 'qic-evidence', 'violet'),
   ],
@@ -353,22 +353,22 @@ const meaningArchitecture: TemplateDefinition = {
     container('qma-world', 550, 160, 660, 400, 'World', 'emerald'),
     ...zoneHeader('qma-wh', 550, 160, 660, 'World', 'linear-gradient(90deg, #34D399, #22D3EE)', 'rgba(52,211,153,0.35)',
       'Environment, tools, demographics, and situations shaping the experience.', 'qma-world'),
-    board('qma-wb1', 586, 300, 'Inspiration', '#EC4899', 'qma-world'),
-    board('qma-wb2', 788, 300, 'Context', '#22D3EE', 'qma-world'),
-    board('qma-wb3', 990, 300, 'Environment', '#34D399', 'qma-world'),
+    board('qma-wb1', 586, 300, 'Inspiration', HEX.pink, 'qma-world'),
+    board('qma-wb2', 788, 300, 'Context', HEX.cyan, 'qma-world'),
+    board('qma-wb3', 990, 300, 'Environment', HEX.emerald, 'qma-world'),
 
     container('qma-story', 550, 620, 660, 400, 'Story', 'ocean'),
     ...zoneHeader('qma-sh', 550, 620, 660, 'Story', 'linear-gradient(90deg, #22D3EE, #A78BFA)', 'rgba(34,211,238,0.35)',
       'Narrative beats, references, and the arc participants move through.', 'qma-story'),
-    board('qma-sb1', 586, 760, 'Storyboard', '#8B5CF6', 'qma-story'),
-    board('qma-sb2', 788, 760, 'Moodboard', '#60A5FA', 'qma-story'),
-    board('qma-sb3', 990, 760, 'Research', '#6D28D9', 'qma-story'),
+    board('qma-sb1', 586, 760, 'Storyboard', HEX.violet, 'qma-story'),
+    board('qma-sb2', 788, 760, 'Moodboard', HEX.blue, 'qma-story'),
+    board('qma-sb3', 990, 760, 'Research', HEX.plum, 'qma-story'),
 
     container('qma-magic', 550, 1080, 460, 400, 'Magic', 'violet'),
     ...zoneHeader('qma-mh', 550, 1080, 460, 'Magic', 'linear-gradient(90deg, #C084FC, #F472B6)', 'rgba(192,132,252,0.35)',
       'The mechanism for transformation.', 'qma-magic'),
-    board('qma-mb1', 586, 1220, 'Mechanics', '#A78BFA', 'qma-magic'),
-    board('qma-mb2', 788, 1220, 'Rituals', '#F472B6', 'qma-magic'),
+    board('qma-mb1', 586, 1220, 'Mechanics', HEX.electric, 'qma-magic'),
+    board('qma-mb2', 788, 1220, 'Rituals', HEX.magenta, 'qma-magic'),
     // Multilayer: pre-seeded interiors behind key hexagons
     ...inspirationInterior('qmai-insp', 'qma-wb1-child'),
     ...qmaStoryboardInt.elements,
@@ -420,7 +420,7 @@ const personaEngine: TemplateDefinition = {
     container('qpe-z2', 700, 320, 620, 480, 'User actions & pains', 'rose'),
     ...zoneHeader('qpe-z2h', 700, 320, 620, 'User actions & pains', 'linear-gradient(90deg, #F472B6, #FB7185)', 'rgba(244,114,182,0.35)',
       'Note what users do today, the challenges they face, and what frustrates them most.', 'qpe-z2'),
-    note('qpe-z2n', 736, 450, 'Pain Point', '😖', NOTE_ROSE, 'One friction per note keeps clustering easy.', 'qpe-z2'),
+    note('qpe-z2n', 736, 450, 'Pain Point', '😖', NOTE_ROYAL, 'One friction per note keeps clustering easy.', 'qpe-z2'),
 
     container('qpe-z3', 40, 840, 620, 480, 'Goals & motivations', 'emerald'),
     ...zoneHeader('qpe-z3h', 40, 840, 620, 'Goals & motivations', 'linear-gradient(90deg, #34D399, #22D3EE)', 'rgba(52,211,153,0.35)',
@@ -433,9 +433,9 @@ const personaEngine: TemplateDefinition = {
     note('qpe-z4n', 736, 970, 'Context Note', '🌍', NOTE_VIOLET, 'Where, when, and with what constraints?', 'qpe-z4'),
 
     divider('qpe-vdiv', 1400, 320, 1400, 1320, 'rgba(96,165,250,0.25)'),
-    board('qpe-p1', 1460, 320, 'Persona A', '#F472B6'),
-    board('qpe-p2', 1460, 610, 'Persona B', '#8B5CF6'),
-    board('qpe-p3', 1460, 900, 'Persona C', '#22D3EE'),
+    board('qpe-p1', 1460, 320, 'Persona A', HEX.magenta),
+    board('qpe-p2', 1460, 610, 'Persona B', HEX.violet),
+    board('qpe-p3', 1460, 900, 'Persona C', HEX.cyan),
     // Multilayer: each persona hexagon opens onto a ready persona sheet
     ...personaInterior('qpei-a', 'qpe-p1-child', 'Persona A'),
     ...personaInterior('qpei-b', 'qpe-p2-child', 'Persona B'),

@@ -20,6 +20,7 @@ import {
   STATE_QUADRANTS,
   TRAIT_QUADRANTS,
 } from '@/types/cxd-schema';
+import { HEX } from '@/lib/hexagon-gradients';
 
 // ─── Layout ──────────────────────────────────────────────────────────
 // Each answered section becomes a HUB — the same Experience-block card users
@@ -132,25 +133,23 @@ const containerStyle: ElementStyle = {
   bgColor: 'rgba(255,255,255,0.03)',
 };
 
-// Hand-authored note gradients. No warm-amber preset exists in the shared
-// PRESET_COLORS palette (it's all purple/blue/teal), so the two "polarity"
-// notes below (incentive vs. antivision) are bespoke warm hex gradients.
-const WARM_SUN = 'linear-gradient(135deg, #4A2E05 0%, #92400E 60%, #1a0f02 100%)';
-const WARM_FIRE = 'linear-gradient(135deg, #450A0A 0%, #991B1B 60%, #1a0505 100%)';
-const NOTE_TEAL = 'linear-gradient(135deg, #11202D 0%, #1E3E4D 100%)';
-const NOTE_ROSE = 'linear-gradient(135deg, #3B0764 0%, #831843 100%)';
+// Note fills, all taken from PRESET_COLORS so spawned notes stay in the brand's
+// violet/blue range and match the swatches in the note colour picker.
+const NOTE_PURPLE = 'linear-gradient(135deg, #24113D 0%, #3D1E66 100%)';
+const NOTE_ROYAL = 'linear-gradient(135deg, #1B1024 0%, #351A45 100%)';
+const NOTE_BLUE = 'linear-gradient(135deg, #0B1B2B 0%, #123A5A 100%)';
+const NOTE_MIDNIGHT = 'linear-gradient(135deg, #0F1420 0%, #1B2A44 100%)';
 const NOTE_VIOLET = 'linear-gradient(135deg, #1A1230 0%, #2B1C52 100%)';
-const NOTE_EMERALD = 'linear-gradient(135deg, #0F2230 0%, #0F3A3A 100%)';
 
 const SENSORY_HEX: Record<string, string> = {
-  visual: '#EC4899',
-  auditory: '#8B5CF6',
-  olfactory: '#22D3EE',
-  gustatory: '#6366F1',
-  haptic: '#F97316',
+  visual: HEX.pink,
+  auditory: HEX.violet,
+  olfactory: HEX.cyan,
+  gustatory: HEX.indigo,
+  haptic: HEX.dusk,
 };
-const PRESENCE_HEX = ['#22D3EE', '#F472B6', '#8B5CF6', '#34D399', '#F97316', '#60A5FA'];
-const REALITY_HEX = ['#8B5CF6', '#22D3EE', '#F97316', '#EC4899', '#34D399', '#6366F1', '#F472B6'];
+const PRESENCE_HEX = [HEX.cyan, HEX.magenta, HEX.violet, HEX.emerald, HEX.dusk, HEX.blue];
+const REALITY_HEX = [HEX.violet, HEX.cyan, HEX.dusk, HEX.pink, HEX.emerald, HEX.indigo, HEX.magenta];
 
 // ─── Element factories ───────────────────────────────────────────────
 
@@ -352,9 +351,9 @@ function intentionCoreSatellites(_project: CXDProject, hub: Hub, tag?: Hypercube
   // Side by side, not stacked — two distinct polarity notes with real breathing room.
   const x1 = hub.x + hub.width + SAT_GAP;
   const x2 = x1 + NOTE_W + SAT_COL_GAP;
-  const n1 = makeNote(x1, hub.y, 'Design Incentives', '☀️', WARM_SUN, tag);
-  const n2 = makeNote(x2, hub.y, 'Antivision', '🔥', WARM_FIRE, tag);
-  return { elements: [n1, n2], edges: [makeEdge(hub.id, n1.id, 'sunset'), makeEdge(hub.id, n2.id, 'sunset')] };
+  const n1 = makeNote(x1, hub.y, 'Design Incentives', '☀️', NOTE_PURPLE, tag);
+  const n2 = makeNote(x2, hub.y, 'Antivision', '🔥', NOTE_ROYAL, tag);
+  return { elements: [n1, n2], edges: [makeEdge(hub.id, n1.id, 'violet'), makeEdge(hub.id, n2.id, 'rose')] };
 }
 
 function desiredChangeSatellites(_project: CXDProject, hub: Hub, tag?: HypercubeFaceTag): Satellites {
@@ -364,11 +363,11 @@ function desiredChangeSatellites(_project: CXDProject, hub: Hub, tag?: Hypercube
     hub.y,
     'Signals of Success',
     '📈',
-    NOTE_EMERALD,
+    NOTE_BLUE,
     tag,
     'How will you know this change actually happened?'
   );
-  return { elements: [n], edges: [makeEdge(hub.id, n.id, 'emerald')] };
+  return { elements: [n], edges: [makeEdge(hub.id, n.id, 'ocean')] };
 }
 
 function humanContextSatellites(_project: CXDProject, hub: Hub, tag?: HypercubeFaceTag): Satellites {
@@ -376,12 +375,12 @@ function humanContextSatellites(_project: CXDProject, hub: Hub, tag?: HypercubeF
   // Notes are NOT wired to the hub — each is wired to its own persona, since
   // the pain points and opportunities belong to that person, not the section.
   const rightX = hub.x + hub.width + SAT_GAP;
-  const b1 = makeBoard(rightX, hub.y, 'Persona 1', '#8B5CF6', tag);
-  const b2 = makeBoard(rightX, hub.y + BOARD_H + SAT_ROW_GAP, 'Persona 2', '#22D3EE', tag);
+  const b1 = makeBoard(rightX, hub.y, 'Persona 1', HEX.violet, tag);
+  const b2 = makeBoard(rightX, hub.y + BOARD_H + SAT_ROW_GAP, 'Persona 2', HEX.cyan, tag);
 
   const leftX = hub.x - SAT_GAP - NOTE_W;
-  const n1 = makeNote(leftX, hub.y, 'Core Pain Points', '💢', NOTE_ROSE, tag);
-  const n2 = makeNote(leftX, hub.y + NOTE_H + SAT_ROW_GAP, 'Opportunities', '💡', NOTE_EMERALD, tag);
+  const n1 = makeNote(leftX, hub.y, 'Core Pain Points', '💢', NOTE_ROYAL, tag);
+  const n2 = makeNote(leftX, hub.y + NOTE_H + SAT_ROW_GAP, 'Opportunities', '💡', NOTE_BLUE, tag);
 
   return {
     elements: [b1, b2, n1, n2],
@@ -389,7 +388,7 @@ function humanContextSatellites(_project: CXDProject, hub: Hub, tag?: HypercubeF
       makeEdge(hub.id, b1.id, 'ocean', 'right', 'left'),
       makeEdge(hub.id, b2.id, 'ocean', 'right', 'left'),
       makeEdge(b1.id, n1.id, 'rose', 'left', 'right'),
-      makeEdge(b2.id, n2.id, 'emerald', 'left', 'right'),
+      makeEdge(b2.id, n2.id, 'ocean', 'left', 'right'),
     ],
   };
 }
@@ -436,10 +435,10 @@ function stateMappingSatellites(_project: CXDProject, hub: Hub, tag?: HypercubeF
     left,
     right,
     'Breakdown how you plan to trigger this state',
-    NOTE_TEAL,
+    NOTE_MIDNIGHT,
     NOTE_VIOLET,
     tag,
-    'emerald'
+    'ocean'
   );
 }
 
@@ -453,7 +452,7 @@ function traitMappingSatellites(_project: CXDProject, hub: Hub, tag?: HypercubeF
     right,
     'Breakdown how you plan to reinforce this trait',
     NOTE_VIOLET,
-    NOTE_ROSE,
+    NOTE_ROYAL,
     tag,
     'rose'
   );
