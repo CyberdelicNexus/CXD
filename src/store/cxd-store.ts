@@ -1864,8 +1864,11 @@ export const useCXDStore = create<CXDState>()(
         // already-open one, so the whole batch keeps the outer origin — the
         // canvas UndoManager captures it as a single step and both bridge
         // observers skip their re-flush (Zustand is already correct above).
-        const { yDoc } = get();
+        const { yDoc, canvasUndoManager } = get();
         if (yDoc) {
+          // A batch can land while the user is editing (a generated image does):
+          // without this, edits within the capture window join its undo step.
+          canvasUndoManager?.stopCapturing();
           yDoc.transact(() => {
             preparedAdds.forEach(el => yjsAddElement(yDoc, el));
             updateMap.forEach((updates, id) => {
@@ -1881,6 +1884,7 @@ export const useCXDStore = create<CXDState>()(
             preparedEdges.forEach(e => yjsAddEdge(yDoc, e));
             batch.removeEdgeIds.forEach(id => yjsRemoveEdge(yDoc, id));
           }, 'ai-apply');
+          canvasUndoManager?.stopCapturing();
         }
         return true;
       },

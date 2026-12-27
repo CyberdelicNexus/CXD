@@ -3,6 +3,7 @@
 import type { CanvasBatchMutation } from "@/types/ai-operations";
 import type { CanvasElement, ImageElement } from "@/types/canvas-elements";
 import type { CXDProject } from "@/types/cxd-schema";
+import { partOf, type Box } from "@/lib/image-crop";
 import type { DesignBrief } from "./image-models";
 
 export interface ReadyImage {
@@ -10,6 +11,9 @@ export interface ReadyImage {
   bytes: number;
   width: number;
   height: number;
+  transparent?: boolean;
+  /** The part with something in it, in percent, when the rest is empty. */
+  visible?: Box | null;
 }
 
 /** The longest side a new image gets, the same as an uploaded one. */
@@ -31,7 +35,7 @@ const boxFor = (element: ImageElement, image: ReadyImage) =>
 
 const content = (image: ReadyImage, name: string) => ({
   src: image.url,
-  imageMeta: { width: image.width, height: image.height, bytes: image.bytes, originalName: name },
+  imageMeta: { width: image.width, height: image.height, bytes: image.bytes, originalName: name, transparent: !!image.transparent },
   // Any crop, flip or reframe belonged to the previous image.
   imageEdits: { crop: { x: 0, y: 0, width: 100, height: 100 }, flipH: false, flipV: false },
   storyboardObjectPosition: { x: 50, y: 50 },
@@ -44,6 +48,19 @@ const change = (part: Partial<CanvasBatchMutation>): CanvasBatchMutation =>
 
 export function replaceBatch(element: ImageElement, image: ReadyImage, prompt: string): CanvasBatchMutation {
   return change({ updates: [{ id: element.id, updates: { ...content(image, nameOf(prompt)), alt: nameOf(prompt), ...boxFor(element, image) } as Partial<ImageElement> }] });
+}
+
+/**
+ * The same picture without its background: its name and place stay. The frame
+ * closes in on what is left, as a crop, so "Reset image" opens it again.
+ */
+export function cutoutBatch(element: ImageElement, image: ReadyImage): CanvasBatchMutation {
+  const { src, imageMeta, imageEdits } = content(image, element.imageMeta?.originalName ?? "");
+  const box = { x: element.x, y: element.y, ...boxFor(element, image) };
+  const framed = image.visible && !element.storyboard
+    ? { ...partOf(box, image.visible), imageEdits: { ...imageEdits, crop: image.visible, preCropBounds: box } }
+    : { ...box, imageEdits };
+  return change({ updates: [{ id: element.id, updates: { src, imageMeta, ...framed } as Partial<ImageElement> }] });
 }
 
 /** New images in a row to the right of `element`, stepping over whatever is already there. */

@@ -32,6 +32,10 @@ const MODEL_KEY = "cxd-image-model";
 const drafts = new Map<string, { prompt: string; references: PromptReference[] }>();
 const draftKey = (element: ImageElement) => `${element.id}:${element.src ? "edit" : "new"}`;
 
+/** What shows through an image with nothing behind it. */
+const CHECKERBOARD = { background: "repeating-conic-gradient(#3f3f46 0% 25%, #27272a 0% 50%) 0 0 / 14px 14px" };
+const DESIGN_FIELDS = ["concept", "message", "world", "story", "magic"] as const;
+
 const pill = "flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-violet-400 disabled:opacity-40";
 const menu = "border-white/10 bg-zinc-950/95 backdrop-blur-2xl text-zinc-200";
 const menuItem = "cursor-pointer gap-2 focus:bg-white/10 focus:text-white";
@@ -122,6 +126,7 @@ export function ImagePromptPanel({ element, zoom }: { element: ImageElement; zoo
     nearestRatio(element.width, element.height * (element.storyboard && editing ? 1 - (element.storyboardCaptionRatio ?? 0.28) : 1)));
   // A new image should belong to the experience; an edit should do just what was asked.
   const [useDesign, setUseDesign] = useState(!editing);
+  const [transparent, setTransparent] = useState(!!element.src && !!element.imageMeta?.transparent);
   const [choosing, setChoosing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [recentAt, setRecentAt] = useState(-1);
@@ -164,7 +169,7 @@ export function ImagePromptPanel({ element, zoom }: { element: ImageElement; zoo
     rememberPrompt(projectId, words);
     setRecentAt(-1);
     setNotice(null);
-    void generateImages(element.id, { prompt: words, model: model.id, count, ratio, design: useDesign ? design : null }, references);
+    void generateImages(element.id, { prompt: words, model: model.id, count, ratio, design: useDesign ? design : null, transparent }, references);
   };
 
   /** Steps through earlier prompts, as a terminal does. */
@@ -361,16 +366,16 @@ export function ImagePromptPanel({ element, zoom }: { element: ImageElement; zoo
               </div>
             </div>
 
-            <div className="mt-2 flex items-center gap-2 border-t border-white/10 px-3 py-2">
-              <label
-                className={cn("flex items-center gap-2 text-xs", design ? "cursor-pointer text-zinc-300" : "text-zinc-500")}
-                title={design
-                  ? "Works your concept, world, story and magic into the prompt"
-                  : "Fill in your concept, world, story or magic in Framing to use this"}
-              >
-                <Switch checked={useDesign && !!design} disabled={!design} onCheckedChange={setUseDesign} className="data-[state=checked]:bg-violet-500 data-[state=unchecked]:bg-zinc-700" />
-                Use my design
-              </label>
+            <div className="mt-2 space-y-2 border-t border-white/10 px-3 pt-2.5">
+              <PanelSwitch
+                label="Use my design" checked={useDesign && !!design} disabled={!design} onChange={setUseDesign}
+                hint={design
+                  ? `Matches the image to your ${listWords(DESIGN_FIELDS.filter((f) => design[f].trim()))}`
+                  : "Fill in your concept, world, story or magic in Framing first"}
+              />
+              <PanelSwitch label="Transparent background" checked={transparent} onChange={setTransparent} hint="Only the subject, with the canvas showing around it" />
+            </div>
+            <div className="flex items-center gap-2 px-3 pb-2 pt-1">
               {model && (
                 <span className={cn("ml-auto text-xs tabular-nums", short ? "text-amber-300" : "text-zinc-400")}>
                   {model.ownKey ? `Your ${KEY_PROVIDERS[model.provider].key}` : short ? `${cost} credits, you have ${remainingCredits}` : `${cost} credits`}
@@ -394,6 +399,20 @@ export function ImagePromptPanel({ element, zoom }: { element: ImageElement; zoo
       </div>
     </div>,
     layer,
+  );
+}
+
+const listWords = (words: readonly string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
+
+function PanelSwitch({ label, hint, checked, disabled, onChange }: { label: string; hint: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className={cn("flex items-start gap-2.5 text-xs", disabled ? "text-zinc-500" : "cursor-pointer text-zinc-200")}>
+      <Switch aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange} className="mt-0.5 data-[state=checked]:bg-violet-500 data-[state=unchecked]:bg-zinc-700" />
+      <span className="min-w-0">
+        {label}
+        <span className={cn("block text-[11px] leading-snug", disabled ? "text-zinc-500" : "text-zinc-400")}>{hint}</span>
+      </span>
+    </label>
   );
 }
 
@@ -460,6 +479,7 @@ function Results({ element, job }: { element: ImageElement; job: ImageJob }) {
                 image === pick ? "border-violet-400 ring-1 ring-violet-400" : "border-white/10 hover:border-white/40",
                 placed && "opacity-50",
               )}
+              style={image.transparent ? CHECKERBOARD : undefined}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={image.url} alt={job.ask.prompt} className={cn("w-full object-contain", job.images.length > 1 ? "max-h-36" : "max-h-60")} draggable={false} />
@@ -508,7 +528,7 @@ export function ImageJobVeil({ elementId }: { elementId: string }) {
         <div className="absolute inset-x-0 bottom-3 flex justify-center">
           <span className={chip} data-no-drag>
             <Loader2 className="h-3 w-3 animate-spin text-violet-300 motion-reduce:animate-none" />
-            {n === 1 ? "Making your image" : `Making ${n} images`}
+            {job.ask.cutout ? "Removing the background" : n === 1 ? "Making your image" : `Making ${n} images`}
             <button type="button" className="ml-1 text-zinc-400 hover:text-white" onClick={(e) => { e.stopPropagation(); cancelImages(elementId); }}>Cancel</button>
           </span>
         </div>
@@ -519,7 +539,7 @@ export function ImageJobVeil({ elementId }: { elementId: string }) {
     <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
       <button type="button" data-no-drag className={cn(chip, "pointer-events-auto hover:border-violet-400")} onClick={() => openImagePanel(elementId)}>
         <Sparkles className="h-3 w-3 text-violet-300" />
-        {job.status === "failed" ? "No image. See why" : n === 1 ? "Your image is ready" : `${n} images are ready`}
+        {job.status === "failed" ? (job.ask.cutout ? "Background not removed. See why" : "No image. See why") : n === 1 ? "Your image is ready" : `${n} images are ready`}
       </button>
     </div>
   );

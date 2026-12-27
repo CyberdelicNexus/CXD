@@ -17,14 +17,14 @@ export interface DrawnImage {
 const DESIGN_STEP_MS = 15_000;
 
 /** The prompt with the project worked in. The user's own words are always good enough to go on with. */
-export async function promptFromDesign({ prompt, design, references }: ImageRequest, signal: AbortSignal): Promise<string> {
+export async function promptFromDesign({ prompt, design, references, transparent }: ImageRequest, signal: AbortSignal): Promise<string> {
   if (!design) return prompt;
   try {
     const { model } = assistantModel("chat");
     const { text } = await generateText({
       model,
       system: DESIGN_PROMPT_SYSTEM,
-      prompt: buildDesignPrompt(prompt, design, references.length),
+      prompt: buildDesignPrompt(prompt, design, references.length, transparent),
       maxOutputTokens: 1500,
       maxRetries: 0,
       abortSignal: AbortSignal.any([signal, AbortSignal.timeout(DESIGN_STEP_MS)]),

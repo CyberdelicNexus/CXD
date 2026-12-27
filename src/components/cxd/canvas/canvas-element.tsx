@@ -42,7 +42,9 @@ import {
 } from "@/lib/style-presets";
 import { useTagVisibility } from "@/lib/tag-visibility";
 import { useRevealDelay } from "@/lib/ai/assistant-build";
-import { closeImagePanel, loadImageModels, openImagePanel, useImageJobs } from "@/lib/ai/image-jobs";
+import { closeImagePanel, loadImageModels, openImagePanel, removeBackground, useImageJobs } from "@/lib/ai/image-jobs";
+import { cutoutModel, findImageModel } from "@/lib/ai/image-models";
+import { partOf, uncroppedBox } from "@/lib/image-crop";
 import { ImageJobVeil, ImagePromptPanel } from "./image-prompt-panel";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -131,6 +133,7 @@ import {
   Eye,
   EyeOff,
   Sparkles,
+  Eraser,
   Heading,
   Layers,
   Radio,
@@ -7646,6 +7649,7 @@ function ImageCard({
   const promptOpen = useImageJobs((s) => s.openFor === element.id) && !isReadOnly;
   const isGenerating = useImageJobs((s) => s.jobs[element.id]?.status === "working");
   const canGenerate = useImageJobs((s) => s.models !== null && (s.models.length > 0 || s.canBringKeys)) && !isReadOnly;
+  const cutoutWith = useImageJobs((s) => cutoutModel(s.models ?? []));
   useEffect(() => {
     if (!isReadOnly && (isSelected || !element.src)) void loadImageModels();
   }, [isReadOnly, isSelected, element.src]);
@@ -7815,6 +7819,7 @@ function ImageCard({
           height,
           bytes: blob.size,
           originalName: file.name,
+          transparent: false,
         },
         ...(keepBox
           ? {}
@@ -8038,13 +8043,7 @@ function ImageCard({
   }, [dragState, cropBox]);
 
   const applyCrop = () => {
-    // Use preCropBounds if re-cropping, otherwise current element bounds
-    const base = element.imageEdits?.preCropBounds || {
-      x: element.x,
-      y: element.y,
-      width: element.width,
-      height: element.height,
-    };
+    const base = uncroppedBox(element);
 
     // The cropBox is relative to the current element view.
     // If re-cropping (preCropBounds exists), compound with existing crop.
@@ -8060,17 +8059,8 @@ function ImageCard({
       height: (cropBox.height / 100) * existingCrop.height,
     };
 
-    // Resize element to match the cropped area
-    const newWidth = Math.max(20, base.width * (absoluteCrop.width / 100));
-    const newHeight = Math.max(20, base.height * (absoluteCrop.height / 100));
-    const newX = base.x + base.width * (absoluteCrop.x / 100);
-    const newY = base.y + base.height * (absoluteCrop.y / 100);
-
     onUpdate({
-      x: newX,
-      y: newY,
-      width: newWidth,
-      height: newHeight,
+      ...partOf(base, absoluteCrop),
       imageEdits: {
         ...element.imageEdits,
         crop: absoluteCrop,
@@ -8119,15 +8109,9 @@ function ImageCard({
       flipV: false,
     };
     if (preCrop) {
-      // Restore original (pre-crop) element bounds so the image returns to its
-      // natural aspect ratio, then object-contain renders it without stretching.
-      onUpdate({
-        x: preCrop.x,
-        y: preCrop.y,
-        width: preCrop.width,
-        height: preCrop.height,
-        imageEdits: neutralEdits,
-      });
+      // Open the frame to the whole picture again, around where it is now, so it
+      // returns to its natural aspect ratio without jumping or stretching.
+      onUpdate({ ...uncroppedBox(element), imageEdits: neutralEdits });
     } else {
       onUpdate({ imageEdits: neutralEdits });
     }
@@ -8572,6 +8556,16 @@ function ImageCard({
               >
                 <Sparkles className="w-3.5 h-3.5" />
               </button>
+              {cutoutWith && !element.imageMeta?.transparent && (
+                <button
+                  onClick={() => removeBackground(element.id)}
+                  disabled={isGenerating}
+                  className="p-1.5 rounded-md text-violet-300 hover:bg-primary/20 hover:text-primary transition-colors disabled:opacity-40"
+                  title={`Remove background (${cutoutWith.ownKey ? "your key" : `${findImageModel(cutoutWith.id)!.credits} credits`})`}
+                >
+                  <Eraser className="w-3.5 h-3.5" />
+                </button>
+              )}
               <div className="w-px h-4 bg-border mx-0.5" />
             </>
           )}

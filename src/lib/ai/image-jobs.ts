@@ -6,9 +6,9 @@ import { create } from "zustand";
 import { v4 as uuidv4 } from "uuid";
 import { useCXDStore } from "@/store/cxd-store";
 import type { ImageElement } from "@/types/canvas-elements";
-import { IMAGE_SIZES, type DesignBrief, type GeneratedImage, type ImageCount, type ImageModelId, type ImageRatio } from "./image-models";
-import { besideBatch, joinBatches, replaceBatch, type ReadyImage } from "./image-placement";
-import { makeReference } from "./image-reference";
+import { cutoutModel, IMAGE_SIZES, type DesignBrief, type GeneratedImage, type ImageCount, type ImageModelId, type ImageRatio } from "./image-models";
+import { besideBatch, cutoutBatch, joinBatches, replaceBatch, type ReadyImage } from "./image-placement";
+import { makeReference, sizeOf, visiblePartOf } from "./image-reference";
 
 export interface ImageAsk {
   prompt: string;
@@ -16,6 +16,9 @@ export interface ImageAsk {
   count: ImageCount;
   ratio: ImageRatio;
   design: DesignBrief | null;
+  transparent: boolean;
+  /** Only take the background away; the prompt is ours. */
+  cutout?: boolean;
 }
 
 /** An image on the canvas is read when the request is made, so later crops count. */
@@ -90,11 +93,16 @@ export function loadImageModels(): Promise<void> {
 // ---- Making images ----
 
 /** Loads the picture ahead of placing it, so it appears at once and in its own shape. */
-function measure(image: GeneratedImage, ratio: ImageRatio): Promise<ReadyImage> {
+function measure(image: GeneratedImage, { ratio, transparent, cutout }: ImageAsk): Promise<ReadyImage> {
   return new Promise((resolve) => {
     const img = document.createElement("img");
-    img.onload = () => resolve({ ...image, width: img.naturalWidth, height: img.naturalHeight });
-    img.onerror = () => resolve({ ...image, ...IMAGE_SIZES[ratio] });
+    if (cutout) img.crossOrigin = "anonymous"; // its pixels are read
+    img.onload = () => resolve({ ...image, transparent, width: img.naturalWidth, height: img.naturalHeight, visible: cutout ? visiblePartOf(img) : null });
+    img.onerror = () => {
+      if (!img.crossOrigin) return resolve({ ...image, transparent, ...IMAGE_SIZES[ratio] });
+      img.crossOrigin = null; // its size can still be had where its pixels can't
+      img.src = image.url;
+    };
     img.src = image.url;
   });
 }
@@ -112,30 +120,35 @@ export async function generateImages(elementId: string, ask: ImageAsk, reference
   running.set(elementId, controller);
   const job: ImageJob = { id: uuidv4(), status: "working", ask, images: [], placed: [], promptUsed: null, missing: 0, error: null };
   writeJob(elementId, job);
+  const before = imageOnCanvas(elementId)?.src;
   try {
     const data = await Promise.all(references.map(readReference));
     const response = await fetch("/api/ai/generate-image", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...ask, references: data }),
+      body: JSON.stringify({ ...ask, references: data, cutout: ask.cutout ? await sizeOf(data[0]) : undefined }),
       signal: controller.signal,
     });
     const body = await response.json().catch(() => null);
     if (!response.ok || !Array.isArray(body?.images)) {
       throw new Error(body?.error || "The image could not be made. Try again in a moment.");
     }
-    const images = await Promise.all((body.images as GeneratedImage[]).map((i) => measure(i, ask.ratio)));
+    const images = await Promise.all((body.images as GeneratedImage[]).map((i) => measure(i, ask)));
     const ready: ImageJob = {
       ...job,
       status: "ready",
       images,
       missing: Number(body.missing) || 0,
-      promptUsed: typeof body.prompt === "string" && body.prompt !== ask.prompt ? body.prompt : null,
+      promptUsed: !ask.cutout && typeof body.prompt === "string" && body.prompt !== ask.prompt ? body.prompt : null,
     };
     // One image for an empty frame needs no choosing. A frame that was deleted
     // meanwhile keeps its result aside, in case the deletion is undone.
     const element = imageOnCanvas(elementId);
-    if (ask.count === 1 && element && !element.src && useCXDStore.getState().applyCanvasBatch(replaceBatch(element, images[0], ask.prompt))) {
+    // Nor does a cut-out, unless the picture was changed in the meantime.
+    const batch = ask.count !== 1 || !element ? null
+      : ask.cutout ? (element.src === before ? cutoutBatch(element, images[0]) : null)
+      : element.src ? null : replaceBatch(element, images[0], ask.prompt);
+    if (batch && useCXDStore.getState().applyCanvasBatch(batch)) {
       writeJob(elementId, null);
       closeImagePanel(elementId);
     } else {
@@ -148,6 +161,16 @@ export async function generateImages(elementId: string, ask: ImageAsk, reference
     running.delete(elementId);
     window.dispatchEvent(new CustomEvent("ai-credits-changed"));
   }
+}
+
+export function removeBackground(elementId: string): void {
+  const model = cutoutModel(get().models ?? []);
+  if (!model) return;
+  void generateImages(
+    elementId,
+    { prompt: "", model: model.id, count: 1, ratio: "1:1", design: null, transparent: true, cutout: true },
+    [{ id: "current", elementId }],
+  );
 }
 
 export const cancelImages = (elementId: string) => running.get(elementId)?.abort();

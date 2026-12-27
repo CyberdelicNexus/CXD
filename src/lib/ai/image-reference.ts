@@ -1,6 +1,7 @@
 // Makes the small copies of images that go along with a prompt. Browser only.
 
 import type { ImageElement } from "@/types/canvas-elements";
+import { visiblePart, type Box } from "@/lib/image-crop";
 import { MAX_REFERENCE_CHARS } from "./image-models";
 
 const UNREADABLE = "That image can't be used as a reference. Try another one.";
@@ -20,6 +21,31 @@ async function open(source: Blob | string): Promise<ImageBitmap | HTMLImageEleme
     return image;
   }
   return createImageBitmap(source);
+}
+
+/** The size of an image in a data URL. */
+export async function sizeOf(url: string): Promise<{ width: number; height: number }> {
+  const image = document.createElement("img");
+  image.src = url;
+  await image.decode();
+  return { width: image.naturalWidth, height: image.naturalHeight };
+}
+
+/** Where the subject of a cut-out is; null when it fills the picture or can't be told. */
+export function visiblePartOf(image: HTMLImageElement): Box | null {
+  try {
+    const scale = Math.min(1, 320 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    const width = (canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)));
+    const height = (canvas.height = Math.max(1, Math.round(image.naturalHeight * scale)));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(image, 0, 0, width, height);
+    const { data } = ctx.getImageData(0, 0, width, height);
+    return visiblePart((x, y) => data[(y * width + x) * 4 + 3], width, height);
+  } catch {
+    return null;
+  }
 }
 
 /** A small JPEG or WebP data URL of an image, or of the part and side of it that shows. */

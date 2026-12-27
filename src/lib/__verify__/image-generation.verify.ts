@@ -2,8 +2,9 @@
 // What goes to the image services, how their answers are read, and where results land.
 import { describeAIError, ProviderError, classifyAIError } from "@/lib/ai/ai-errors";
 import { buildDesignPrompt, imageCalls, readImageRequest, readImages, readProviderFailure, sniffImage, type ImageRequest } from "@/lib/ai/image-generation";
-import { IMAGE_COUNTS, IMAGE_MODELS, IMAGE_RATIOS, IMAGE_SIZES, imageCredits, MAX_REFERENCE_CHARS, nearestRatio } from "@/lib/ai/image-models";
-import { besideBatch, designBrief, fitLongest, replaceBatch } from "@/lib/ai/image-placement";
+import { IMAGE_COUNTS, IMAGE_MODELS, IMAGE_RATIOS, IMAGE_SIZES, imageCredits, MAX_REFERENCE_CHARS, megapixelSize, cutoutModel, nearestRatio } from "@/lib/ai/image-models";
+import { besideBatch, designBrief, fitLongest, replaceBatch, cutoutBatch } from "@/lib/ai/image-placement";
+import { partOf, uncroppedBox, visiblePart } from "@/lib/image-crop";
 import type { CanvasElement, ImageElement } from "@/types/canvas-elements";
 import { createDefaultProject } from "@/types/cxd-schema";
 
@@ -47,6 +48,25 @@ check("OpenAI: one call for all, medium, a named size", fresh.length === 1 && oB
 check("OpenAI: references go to edits", edit[0].url.endsWith("/edits") && (edit[0].body as any).images[0].image_url === PIXEL);
 check("nothing is ever left on auto", IMAGE_MODELS.every((m) => IMAGE_COUNTS.every((count) => IMAGE_RATIOS.every((ratio) => !/"auto"/.test(JSON.stringify(imageCalls({ ...ok, model: m, count, ratio }, "K")))))));
 
+// Nothing behind the subject
+const clear = { ...ok, transparent: true };
+const clearG = imageCalls(clear, "K")[0].body as any;
+const clearO = imageCalls({ ...clear, model: flare, references: [] }, "K")[0].body as any;
+check("transparent: asked for, in a format that has it", clearG.response_format.background === "transparent" && clearG.response_format.mime_type === "image/png" && clearO.background === "transparent" && clearO.output_format === "webp");
+check("transparent: the prompt keeps the surroundings out", clearO.prompt.startsWith("a tide pool") && /no scenery/.test(clearO.prompt) && gBody.input[0].text === "a tide pool" && !("background" in oBody) && !("background" in gBody.response_format));
+check("transparent only when it is really asked for", (read({ transparent: true }) as ImageRequest).transparent && !(read({ transparent: "yes" }) as ImageRequest).transparent && !ok.transparent);
+check("transparent: the design is told to describe the subject alone", /only the subject/.test(buildDesignPrompt("a door", ok.design!, 0, true)) && !/only the subject/.test(buildDesignPrompt("a door", ok.design!, 0)));
+
+const cut = read({ cutout: { width: 700, height: 940 }, count: 1, prompt: "make it a cat" }) as ImageRequest;
+const cutG = imageCalls(cut, "K")[0].body as any;
+const cutO = imageCalls({ ...cut, model: flare }, "K")[0].body as any;
+check("cut-out: our prompt, no design, always transparent", /Remove the background/.test(cut.prompt) && !/cat/.test(cut.prompt) && cut.design === null && cut.transparent && !/no scenery/.test(cutG.input[0].text));
+check("cut-out: keeps the image's own shape", !("aspect_ratio" in cutG.response_format) && Math.abs(Number(cutO.size.split("x")[0]) / Number(cutO.size.split("x")[1]) - 700 / 940) < 0.02);
+check("cut-out: exactly one image, once", refused({ cutout: { width: 7, height: 9 } }) && refused({ cutout: { width: 7, height: 9 }, count: 1, references: [] }) && refused({ cutout: { width: 7, height: 9 }, count: 1, references: [PIXEL, PIXEL] }));
+check("cut-out: a size that isn't one is an ordinary request", (read({ cutout: { width: -1, height: "9" } }) as ImageRequest).cutout === null);
+check("any shape becomes sizes OpenAI accepts", [[1, 9000], [9000, 1], [700, 940], [1920, 1080]].every(([w, h]) => { const z = megapixelSize(w, h); return z.width % 16 === 0 && z.height % 16 === 0 && z.width / z.height <= 3.05 && z.height / z.width <= 3.05 && z.width * z.height > 655_360 && z.width * z.height < 1_100_000; }));
+check("cut-outs go to the model that keeps the subject", cutoutModel([{ id: "gpt-image-2.6-sunburst" }, { id: "gpt-image-2.6-flare" }, { id: "gemini-nano-banana-3" }] as const)?.id === "gemini-nano-banana-3" && cutoutModel([{ id: "gpt-image-2.6-sunburst" }, { id: "gpt-image-2.6-flare" }] as const)?.id === "gpt-image-2.6-flare" && cutoutModel([]) === undefined);
+
 // Answers
 const failure = (work: () => unknown) => { try { work(); return "none"; } catch (e) { return classifyAIError(e); } };
 check("Google: the finished image, not the sketch", readImages("google", { status: "completed", steps: [{ type: "thought" }, { type: "model_output", content: [{ type: "text", text: "hi" }, { type: "image", data: "AAA" }, { type: "image", data: "BBB" }] }], usage: { total_tokens: 9 } }).images.join() === "BBB");
@@ -89,6 +109,20 @@ check("beside: to the right, past what is there, not on each other", beside[0].x
 const box1 = { id: "k", type: "container", x: -20, y: -20, width: 900, height: 400, zIndex: 0 } as CanvasElement;
 const inBox = besideBatch(el({ src: "x", containerId: "k", width: 400 }), [image, image], "p", [box1, el({ src: "x", containerId: "k", width: 400 })], () => `m${n++}`).addElements;
 check("beside: stays in the container only while it fits", inBox[0].containerId === "k" && !inBox[1].containerId);
+
+// Cropping, and closing in on a cut-out
+const near = (a: object, b: object) => Object.entries(b).every(([k, v]) => Math.abs((a as Record<string, number>)[k] - v) < 0.01);
+const part = { x: 50, y: 10, width: 40, height: 60 };
+const cropped = el({ ...partOf({ x: 100, y: 100, width: 400, height: 200 }, part), imageEdits: { crop: part, preCropBounds: { x: 100, y: 100, width: 400, height: 200 } } });
+check("a crop can be opened again exactly", near(cropped, { x: 300, y: 120, width: 160, height: 120 }) && near(uncroppedBox(cropped), { x: 100, y: 100, width: 400, height: 200 }));
+check("…where it is now, at the size it is now", near(uncroppedBox({ ...cropped, x: 1300, width: 320, height: 240 }), { x: 900, y: 80, width: 800, height: 400 }));
+check("an uncropped image is its own box, whatever it remembers", near(uncroppedBox(el({ x: 7, imageEdits: { crop: { x: 0, y: 0, width: 100, height: 100 }, preCropBounds: { x: 0, y: 0, width: 9, height: 9 } } })), { x: 7, y: 0, width: 300, height: 200 }));
+const seen = visiblePart((x, y) => (x >= 50 && x < 80 && y >= 20 && y < 90 ? 255 : 5), 100, 100)!;
+check("the visible part, with a little room", near(seen, { x: 48.5, y: 18.5, width: 33, height: 73 }));
+check("full and empty pictures are left alone", visiblePart(() => 255, 40, 40) === null && visiblePart(() => 0, 40, 40) === null);
+const closed = cutoutBatch(el({ src: "x", x: 10, y: 20, width: 400, height: 300, alt: "Lens" }), { ...image, transparent: true, visible: part }).updates[0].updates as ImageElement;
+check("a cut-out's frame closes in, without the subject moving", near(closed, { x: 210, width: 160 }) && closed.imageEdits!.crop === part && near(uncroppedBox({ ...el(), ...closed }), { x: 10, y: 20, width: 400 }) && !("alt" in closed));
+check("a storyboard cell keeps its frame", near(cutoutBatch(el({ src: "x", storyboard: true }), { ...image, visible: part }).updates[0].updates, { x: 0, y: 0, width: 300, height: 200 }));
 
 const project = createDefaultProject("p", "Tidal", "u");
 check("no framing, nothing to design from", designBrief(project) === null && designBrief(null) === null);

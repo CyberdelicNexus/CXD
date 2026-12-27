@@ -21,6 +21,13 @@ export const IMAGE_MODELS: readonly ImageModel[] = [
 
 export const findImageModel = (id: unknown): ImageModel | undefined => IMAGE_MODELS.find((m) => m.id === id);
 
+/** Nano Banana leaves the subject as it was; OpenAI's models draw it again, so they come second. */
+const CUTOUT_ORDER: readonly ImageModelId[] = ["gemini-nano-banana-3", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"];
+
+/** The model that takes a background away, out of the ones that can be used. */
+export const cutoutModel = <T extends { id: ImageModelId }>(usable: readonly T[]): T | undefined =>
+  CUTOUT_ORDER.flatMap((id) => usable.filter((m) => m.id === id))[0];
+
 export const IMAGE_COUNTS = [1, 2, 4] as const;
 export type ImageCount = (typeof IMAGE_COUNTS)[number];
 
@@ -37,6 +44,13 @@ export const IMAGE_SIZES: Record<ImageRatio, { width: number; height: number }> 
   "16:9": { width: 1280, height: 720 },
   "9:16": { width: 720, height: 1280 },
 };
+
+/** Any shape, at about one megapixel, in sides OpenAI accepts. */
+export function megapixelSize(width: number, height: number): { width: number; height: number } {
+  const shape = Math.min(3, Math.max(1 / 3, width / height));
+  const side = (n: number) => Math.round(n / 16) * 16;
+  return { width: side(Math.sqrt(1_000_000 * shape)), height: side(Math.sqrt(1_000_000 / shape)) };
+}
 
 /** The offered shape closest to a box. */
 export function nearestRatio(width: number, height: number): ImageRatio {
