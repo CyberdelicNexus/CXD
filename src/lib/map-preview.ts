@@ -41,9 +41,11 @@ export function previewProposal(project: CXDProject, proposal: SanitizedProposal
     ...plan.batch.addElements,
     ...tasks,
   ];
+  const cut = new Set(plan.batch.removeEdgeIds);
+  const edges = [...(project.canvasLayout?.edges || []).filter((e) => !cut.has(e.id)), ...plan.batch.addEdges];
   const { fresh } = revalidateFramingEdits(project, plan.framing);
   const next = projectWithFramingEdits(project, fresh);
-  return { project: { ...next, canvasLayout: { ...next.canvasLayout, elements } } as CXDProject, edits: fresh };
+  return { project: { ...next, canvasLayout: { ...next.canvasLayout, elements, edges } } as CXDProject, edits: fresh };
 }
 
 export interface FaceScore {

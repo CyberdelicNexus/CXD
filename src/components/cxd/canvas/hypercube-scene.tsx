@@ -61,6 +61,8 @@ interface HypercubeSceneProps {
   faceVisuals: Record<string, FaceVisual>;
   /** Faces a pending proposal would change: outlined until it is applied or discarded. */
   litFaces: string[];
+  /** A face with a 3D world behind it: its glass is clear so the world shows. */
+  glassFace: number | null;
   onSelectEdge: (index: number) => void;
 }
 
@@ -76,6 +78,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
   resonance,
   faceVisuals,
   litFaces,
+  glassFace,
   onSelectEdge: selectEdge,
 }: HypercubeSceneProps) {
   const rotation = useSyncExternalStore(rotationStore.subscribe, rotationStore.get, rotationStore.get);
@@ -87,6 +90,11 @@ export const HypercubeScene = React.memo(function HypercubeScene({
     const frontIndex = getFrontFaceFromRotation(rotation.x, rotation.y);
     return frontIndex;
   }, [rotation.x, rotation.y]);
+  // Looking straight into that world: the frame inside the cube steps back.
+  const lookingIn =
+    glassFace !== null &&
+    currentFrontFaceIndex === glassFace &&
+    (focusedFaceIndex === glassFace || litFaces.includes(CUBE_FACES[glassFace].id));
 
   // v3: perspective face labels drawn AS IF written on each cube face (not flat
   // billboards). For each face we derive an affine transform mapping the label's
@@ -466,7 +474,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
             filter={
               isCoreSelected ? "url(#glow-pulsing)" : "url(#glow-stable)"
             }
-            opacity={isHighlighted ? 0.9 : isMinimapMode ? 0.8 : 0.7}
+            opacity={lookingIn ? 0.3 : isHighlighted ? 0.9 : isMinimapMode ? 0.8 : 0.7}
             style={{
               transition:
                 "stroke 0.4s ease, stroke-width 0.4s ease, opacity 0.4s ease, filter 0.4s ease",
@@ -495,7 +503,9 @@ export const HypercubeScene = React.memo(function HypercubeScene({
           opacity={
             interactionMode === "explore" && focusedFaceIndex !== null
               ? 0.3
-              : 0.6
+              : lookingIn
+                ? 0.16
+                : 0.6
           }
           style={{ transition: "opacity 0.5s ease" }}
         />
@@ -593,7 +603,10 @@ export const HypercubeScene = React.memo(function HypercubeScene({
 
           // Depth: near faces (small centerZ) read solid & glassy, far faces fade.
           const depthFactor = Math.max(0.28, 1 - (centerZ + 200) / 400);
-          const faceOpacity = isActive
+          const isGlass = faceIndex === glassFace;
+          const faceOpacity = isGlass && (isActive || isLit)
+            ? 0.12
+            : isActive
             ? 0.52 // Active/front face — strongest
             : isLit
               ? 0.42 // Would change if the proposal is applied
@@ -609,7 +622,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
           // Glass sheen needs glass: an empty face has none.
           // Specular sheen strength — CONTINUOUS (no thresholds) so nothing
           // pops on/off as the cube rotates. 0 on dim/core faces.
-          const facingStrength = isCoreSelected || isDimmed || (isEmpty && !isActive) ? 0 : Math.max(0, depthFactor - 0.45);
+          const facingStrength = isCoreSelected || isDimmed || isGlass || (isEmpty && !isActive) ? 0 : Math.max(0, depthFactor - 0.45);
           const specularOpacity = facingStrength * 1.15;
 
           return (
@@ -662,7 +675,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
               that otherwise wash out against the bright near-face center
             • all 8 inner→outer connecting struts, so the hypercube reads
               as one nested figure while the perspective labels are shown. */}
-      {(interactionMode === "explore" || previewFace !== null || (litFaces.length > 0 && focusedFaceIndex === null)) && (
+      {(interactionMode === "explore" || previewFace !== null || (litFaces.length > 0 && focusedFaceIndex === null && !lookingIn)) && (
         <g style={{ pointerEvents: "none" }}>
           {/* One filter on the group, not per line: a perfectly horizontal or
               vertical line (a face turned straight on) has a zero-size bounding

@@ -43,7 +43,7 @@ export function workLayout(width: number, height: number, insightsOpen: boolean)
     left,
     right,
     cube: {
-      scale: Math.round(Math.min(Math.max(fit / CUBE_SIZE, 0.45), 1.7) * 100) / 100,
+      scale: Math.round(Math.min(Math.max(fit / CUBE_SIZE, 0.45), 2.2) * 100) / 100,
       x: `${Math.round((left + right) / 2)}px`,
       y: `${Math.round(EDGE + Math.max(freeHeight, 0) / 2)}px`,
     },

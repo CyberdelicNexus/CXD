@@ -206,6 +206,8 @@ interface AIChatPanelProps {
   docked?: boolean;
   /** Follows the proposals waiting for an answer, so the screen can show them. */
   onPreviewProposal?: (entryId: string, preview: PendingPreview | null) => void;
+  /** The assistant started or finished working on an answer. */
+  onWorkingChange?: (working: boolean) => void;
   /** Called when a history entry from a different face is clicked */
   onNavigateToFace?: (faceKey: string) => void;
   /** The assistant: enables proposing changes. `focus` says where it was opened from (Canvas when absent). */
@@ -238,6 +240,7 @@ export function AIChatPanel({
   sizeVariant = "default",
   docked = false,
   onPreviewProposal,
+  onWorkingChange,
   onNavigateToFace,
   canvasOps,
   changeRequest,
@@ -382,6 +385,11 @@ export function AIChatPanel({
     return () => setAssistantThinking(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assistantWorking]);
+
+  useEffect(() => {
+    onWorkingChange?.(assistantWorking);
+    return () => onWorkingChange?.(false);
+  }, [assistantWorking, onWorkingChange]);
 
   // What a canvas change costs with the model in use, shown before the click.
   const drawCost = creditCostFor("canvasOperations");

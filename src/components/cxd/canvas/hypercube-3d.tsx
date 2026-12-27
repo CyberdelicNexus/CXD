@@ -63,6 +63,8 @@ import { fixInstruction, fixLabel, insightFace, insightTask, loadDismissedInsigh
 import { changedFaces, previewProposal, type FaceChange, type PendingPreview } from "@/lib/map-preview";
 import { CUBE_SIZE, defaultCubeScale, workLayout } from "@/lib/map-layout";
 import { nextStep } from "@/lib/map-next-step";
+import { buildConstellation, coreWeight, type Star } from "@/lib/living-face/constellation";
+import type { LivingFaceProps } from "./living-face/living-face";
 import { createTasksFromAI } from "@/lib/ai/task-creation-service";
 import type { AssistantFocus } from "@/lib/ai/assistant-focus";
 import { creditCostFor } from "@/lib/ai-credit-config";
@@ -78,6 +80,7 @@ import { HypercubeScene, toFaceVisual, type FaceVisual } from "./hypercube-scene
 import {
   CUBE_FACES,
   EDGE_ADJACENT_FACES,
+  FACE_NORMALS,
   GLYPHS,
   OUTER_SIZE,
   REST_ROTATION,
@@ -115,6 +118,11 @@ import type { EdgeInsight, EdgeInsightMode } from "@/lib/ai/edge-insight";
 // - When Core selected: highlight only inner cube, no face highlights
 // - Rotation, highlighting, and minimap state always consistent
 type InteractionMode = "default" | "explore";
+
+/** The first face with a 3D world behind its glass. */
+const LIVING_FACE = CUBE_FACES.findIndex((f) => f.id === "contextAndMeaning");
+// Remembered while the app is open, so a slow device is not tested on every visit.
+let livingFaceRuledOut = false;
 
 const NO_SELECTION: string[] = [];
 const NO_STAGES: ExperienceFlowStageV2[] = [];
@@ -748,6 +756,7 @@ export function Hypercube3D({
       (next.project.experienceFlowStages || []).map((s) => [s.id, calculateStageFaces(next.project, s.id)!]),
     ) as Record<string, Record<StageFaceId, StageFace>>;
     return {
+      project: next.project,
       edits: next.edits,
       stageFaces: previewStages,
       visuals: atStage(scoreFaces(next.project), selectedStageId ? previewStages[selectedStageId] : null),
@@ -1565,6 +1574,34 @@ export function Hypercube3D({
     return { scale, x: "50%", y: "50%" };
   }, [isWorking, layout, focusedFaceIndex, firstLit, interactionMode, exploreZoom, sceneSize.height]);
 
+  // The Meaning face's 3D world. The drawn cube is complete without it, so it
+  // arrives when it is ready and leaves if the device can't keep up.
+  const [LivingFace, setLivingFace] = useState<React.ComponentType<LivingFaceProps> | null>(null);
+  useEffect(() => {
+    if (livingFaceRuledOut) return;
+    let wanted = true;
+    import("./living-face/living-face").then((m) => wanted && setLivingFace(() => m.default)).catch(() => {});
+    return () => {
+      wanted = false;
+    };
+  }, []);
+  const dropLivingFace = useCallback(() => {
+    livingFaceRuledOut = true;
+    setLivingFace(null);
+  }, []);
+  const [assistantWorking, setAssistantWorking] = useState(false);
+  const constellation = useMemo(() => (project ? buildConstellation(project, preview?.project) : null), [project, preview]);
+  const workingOn = useMemo(() => (focusedFaceIndex !== null ? [FACE_NORMALS[focusedFaceIndex]] : FACE_NORMALS), [focusedFaceIndex]);
+  const openStar = (star: Star) => {
+    if (star.kind === "anchor") {
+      onSelectSection("contextAndMeaning");
+      return;
+    }
+    const element = project?.canvasLayout?.elements?.find((el: CanvasElement) => el.id === star.id);
+    if (element && onPreviewElement) onPreviewElement(element);
+    else onNavigateToElement?.(star.id);
+  };
+
   // One suggestion for where to start, shown while nothing is open.
   const projectId = project?.id;
   const step = useMemo(
@@ -1759,8 +1796,25 @@ export function Hypercube3D({
           resonance={resonance}
           faceVisuals={interactionMode === "explore" ? faceVisuals : preview?.visuals ?? shownVisuals}
           litFaces={litFaces}
+          glassFace={LivingFace ? LIVING_FACE : null}
           onSelectEdge={selectEdge}
         />
+        {LivingFace && constellation && project && (
+          <LivingFace
+            rotationStore={rotation}
+            position={cubePosition}
+            dockMs={dockMs}
+            still={reduceMotion}
+            constellation={constellation}
+            open={isWorking && layout.roomy && (focusedFaceIndex === LIVING_FACE || firstLit === CUBE_FACES[LIVING_FACE].id)}
+            completion={(preview?.visuals ?? shownVisuals).contextAndMeaning.completion}
+            core={coreWeight(project)}
+            working={assistantWorking}
+            workingOn={workingOn}
+            onOpenStar={openStar}
+            onUnavailable={dropLivingFace}
+          />
+        )}
 
         {/* Hover preview: a reminder of what the hovered face is about, in the
             free space to the right of the cube. */}
@@ -2785,6 +2839,7 @@ export function Hypercube3D({
                 canvasOps={assistantOps}
                 docked
                 onPreviewProposal={handlePreviewProposal}
+                onWorkingChange={setAssistantWorking}
                 changeRequest={changeRequest}
                 onChangeRequestTaken={() => setChangeRequest(undefined)}
                 sizeVariant={
