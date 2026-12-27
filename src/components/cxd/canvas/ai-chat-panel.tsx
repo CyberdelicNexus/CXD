@@ -38,6 +38,7 @@ import { creditCostFor } from "@/lib/ai-credit-config";
 import { tidyLayout, connectInOrder } from "@/lib/ai/canvas-tools";
 import { setAssistantThinking } from "@/lib/ai/assistant-build";
 import { describeTagged, isTaggable, splitByLabels, tagLabel, withoutTags, type ElementTag } from "@/lib/ai/assistant-tags";
+import type { AssistantDraft } from "@/lib/living-face/glance";
 import { describeFocus, focusLabel, type AssistantFocus } from "@/lib/ai/assistant-focus";
 import {
   allDiagramForms, describeStyle, explicitForm, fetchFormOptions, isDrawRequest, needsFormChoice,
@@ -215,6 +216,9 @@ interface AIChatPanelProps {
   /** A change request made elsewhere on the screen (an insight's Fix button), run once. */
   changeRequest?: AssistantChangeRequest;
   onChangeRequestTaken?: () => void;
+  /** A message started elsewhere on the screen, put in the box to finish and send. */
+  draft?: AssistantDraft & { id: string };
+  onDraftTaken?: () => void;
 }
 
 export interface AssistantChangeRequest {
@@ -245,6 +249,8 @@ export function AIChatPanel({
   canvasOps,
   changeRequest,
   onChangeRequestTaken,
+  draft,
+  onDraftTaken,
 }: AIChatPanelProps) {
   const focus = canvasOps?.focus;
   const onCanvas = !focus || focus.surface === "canvas";
@@ -335,9 +341,29 @@ export function AIChatPanel({
   const [tags, setTags] = useState<ElementTag[]>([]);
   const threadTagsRef = useRef<string[]>([]);
   useEffect(() => {
-    setTags([]);
+    // What is being written comes along to the next face, so what it names does too.
+    setTags((was) => was.filter((t) => input.includes(`@${t.label}`)));
     threadTagsRef.current = [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, faceKey]);
+
+  const lastDraftRef = useRef("");
+  useEffect(() => {
+    if (!draft) return;
+    // Someone's own words stay; an earlier draft left as it was makes way.
+    const own = input.trim() && input !== lastDraftRef.current;
+    setInput(own ? `${input.trimEnd()} ${draft.text}` : draft.text);
+    setTags((was) => (own ? [...was.filter((t) => !draft.tags.some((d) => d.id === t.id)), ...draft.tags] : draft.tags));
+    lastDraftRef.current = draft.text;
+    onDraftTaken?.();
+    // After the box has taken the text, so the caret lands behind it.
+    requestAnimationFrame(() => {
+      const box = inputRef.current;
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
 
   /** Send to the chat with what the tagged elements say right now. */
   const say = useCallback(

@@ -1,60 +1,138 @@
-// Meaning Architecture as a constellation. Every light stands for something in
-// the project: World, Story and Magic are the three anchor stars, each tagged
-// element is a star, and a line is a real connector or a real container. Pure:
-// no drawing here, so what the face shows can be checked without a screen.
+// The Hypercube as a constellation, in two layers so it never becomes a tangle:
+// closed, the six faces and their core concepts around the core; open, one
+// face with the canvas elements tagged to it. Every light stands for something
+// in the project and every line for a relationship that is really there.
+// Pure: no drawing here, so what the Map shows can be checked without a screen.
 
-import { elementMatchesFace, type CanvasElement, type HypercubeFaceTag } from "@/types/canvas-elements";
-import type { ContextAndMeaning, CXDProject } from "@/types/cxd-schema";
-import { getElementTitle } from "@/utils/ai-context-aggregator";
+import {
+  SECTION_TO_FACE_TAG, getEffectiveHypercubeTags,
+  type CanvasElement, type HypercubeFaceTag,
+} from "@/types/canvas-elements";
+import { PRESENCE_TYPES, REALITY_PLANES, SENSORY_DOMAINS, STATE_QUADRANTS, TRAIT_QUADRANTS, type CXDProject } from "@/types/cxd-schema";
+import { readFramingValue } from "@/lib/framing/framing-fields";
+import { elementTypeName } from "@/lib/ai/assistant-tags";
+import { getElementBody, getElementTitle } from "@/utils/ai-context-aggregator";
+import { CUBE_FACES } from "@/components/cxd/canvas/hypercube-geometry";
+import { wayTo, type FacePlace } from "./face-space";
 
-const MEANING_TAG: HypercubeFaceTag = "Meaning Architecture";
-/** More than this reads as noise at the size the face is drawn. */
-export const MAX_ELEMENT_STARS = 48;
-/** An anchor is fully lit once it says about this much. */
-const ANCHOR_WORDS = 20;
+/** Past this many, what a container holds is folded into it. */
+export const FOLD_AT = 28;
+/** Still more than this reads as noise at the size the face is drawn. */
+export const MAX_ELEMENT_STARS = 40;
+/** A written answer is fully lit once it says about this much. */
+const CONCEPT_WORDS = 20;
 const ELEMENT_WORDS = 40;
 
-export type AnchorField = keyof ContextAndMeaning;
+export const CORE_ID = "core";
+export const conceptId = (path: string) => `concept:${path}`;
+export const faceId = (face: number) => `face:${face}`;
 
 /** solid: in the design. ghost: proposed. changing: proposed to be rewritten. leaving: proposed for removal. */
 export type StarPhase = "solid" | "ghost" | "changing" | "leaving";
 
-export interface Star {
+/** concept: a Framing answer. element: on the canvas. face: one of the six. */
+export type StarKind = "core" | "face" | "concept" | "element";
+
+export interface Star extends FacePlace {
   id: string;
-  kind: "anchor" | "element";
-  field?: AnchorField;
+  kind: StarKind;
   label: string;
-  /** 0 = nothing written yet, 1 = fully formed. */
+  /** What it is, in a word: "Card", "Text", "Face". */
+  type: string;
+  /** What it says, shortened. */
+  excerpt: string;
+  /** 0 = nothing there yet, 1 = fully formed. */
   weight: number;
   phase: StarPhase;
-  /** Place on the face: u right, v down, both -1..1; d is how far behind the glass, 0..1. */
+  /** Concepts: where the answer lives in Framing. */
+  path?: string;
+  /** Faces: which one this stands for. */
+  toFace?: number;
+  /** Elements: the other faces it is tagged to. */
+  faces: number[];
+  /** Elements: steps along connectors and containers to the core; 0 when it is part of it, null when nothing leads there. */
+  reach: number | null;
+  /** Elements: names of what the way to the core runs through. */
+  via: string[];
+  /** Elements folded into this container. */
+  holds: { id: string; label: string }[];
+  /** Faces and the core: how many elements, and how many of them reach the core. */
+  total: number;
+  reached: number;
+}
+
+/**
+ * connector: drawn on the canvas. holds: a container or board and what is in it.
+ * shows: an experience block and the answer it displays. names: an element
+ * titled after a concept. core: serves the core. face: also belongs to another
+ * face. bridge: two faces with elements in common.
+ */
+export type LinkKind = "connector" | "holds" | "shows" | "names" | "core" | "face" | "bridge";
+
+export interface StarLink {
+  id: string;
+  from: string;
+  to: string;
+  kind: LinkKind;
+  phase: StarPhase;
+  /** What the connector says on the canvas. */
+  label?: string;
+  /** Faces: the elements this line stands for. */
+  through: { id: string; label: string }[];
+}
+
+export interface Constellation {
+  /** The open face, or null for the whole cube. */
+  face: number | null;
+  stars: Star[];
+  links: StarLink[];
+  /** Elements on the face that are not drawn. */
+  hidden: number;
+  /** Elements in view, and how many reach the core. */
+  total: number;
+  reached: number;
+}
+
+interface Concept {
+  path: string;
+  label: string;
+  /** Other whole words that name it in a title. */
+  aliases: string[];
   u: number;
   v: number;
   d: number;
 }
 
-export interface StarLink {
-  from: string;
-  to: string;
-  phase: StarPhase;
-}
+/** Round the middle, which belongs to the core. */
+const ring = (items: { path: string; label: string; aliases?: string[] }[]): Concept[] =>
+  items.map(({ path, label, aliases = [] }, i) => {
+    const turn = (i / items.length) * Math.PI * 2 - Math.PI / 2 + (items.length === 4 ? -Math.PI / 4 : 0);
+    const wide = items.length === 4 ? 0.74 : 0.58;
+    return { path, label, aliases, u: Math.cos(turn) * wide, v: Math.sin(turn) * (wide - 0.04), d: 0.18 + ((i * 0.37) % 1) * 0.25 };
+  });
 
-export interface Constellation {
-  stars: Star[];
-  links: StarLink[];
-  /** Elements on the face that are not drawn. */
-  hidden: number;
-}
+const coded = (section: string, list: readonly { code: string; label: string }[], codeNames = false) =>
+  ring(list.map(({ code, label }) => ({ path: `${section}.${code}`, label, aliases: codeNames ? [code] : [] })));
 
-const ANCHORS: { field: AnchorField; label: string; u: number; v: number; d: number }[] = [
-  { field: "story", label: "Story", u: 0, v: -0.52, d: 0.2 },
-  { field: "world", label: "World", u: -0.52, v: 0.4, d: 0.4 },
-  { field: "magic", label: "Magic", u: 0.52, v: 0.4, d: 0.3 },
-];
-export const anchorId = (field: AnchorField) => `anchor:${field}`;
+const CONCEPTS: Record<string, Concept[]> = {
+  contextAndMeaning: [
+    { path: "contextAndMeaning.story", label: "Story", aliases: [], u: 0, v: -0.56, d: 0.2 },
+    { path: "contextAndMeaning.world", label: "World", aliases: [], u: -0.54, v: 0.42, d: 0.4 },
+    { path: "contextAndMeaning.magic", label: "Magic", aliases: [], u: 0.54, v: 0.42, d: 0.3 },
+  ],
+  sensoryDomains: coded("sensoryDomains", SENSORY_DOMAINS),
+  presence: coded("presenceTypes", PRESENCE_TYPES),
+  realityPlanes: coded("realityPlanes", REALITY_PLANES, true),
+  stateMapping: coded("stateMapping", STATE_QUADRANTS),
+  traitMapping: coded("traitMapping", TRAIT_QUADRANTS),
+};
+const conceptsOf = (face: number): Concept[] => CONCEPTS[CUBE_FACES[face].id];
 
-const words = (text: unknown): number =>
-  typeof text === "string" ? text.replace(/<[^>]*>/g, " ").trim().split(/\s+/).filter(Boolean).length : 0;
+const FACE_OF_TAG = new Map(CUBE_FACES.map((f, i) => [SECTION_TO_FACE_TAG[f.id], i] as [HypercubeFaceTag, number]));
+
+const plain = (text: unknown): string => (typeof text === "string" ? text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "");
+const words = (text: unknown): number => plain(text).split(" ").filter(Boolean).length;
+const shorten = (text: string, max = 180): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
 /** Repeatable numbers from an id, so a star is always in the same place. */
 function seeded(id: string): () => number {
@@ -75,7 +153,7 @@ const CANDIDATES = 24;
 /** The roomiest of a few seeded spots. Elements placed earlier never move for later ones. */
 function place(id: string, taken: Place[], near?: Place): Place {
   const next = seeded(id);
-  let best: Place = { u: 0, v: 0, d: 0.5 };
+  let best: Place = { u: 0, v: 0.2, d: 0.5 };
   let bestGap = -1;
   for (let i = 0; i < CANDIDATES; i++) {
     let u: number;
@@ -102,24 +180,77 @@ function place(id: string, taken: Place[], near?: Place): Place {
   return best;
 }
 
-interface FaceContent {
-  elements: Map<string, CanvasElement>;
-  links: Map<string, { from: string; to: string }>;
+interface Relation {
+  id: string;
+  from: string;
+  to: string;
+  kind: "connector" | "holds";
+  label?: string;
 }
 
-function readFace(project: CXDProject): FaceContent {
+/** The whole project as it bears on the cube: who is on which face, what is joined, what leads to the core. */
+interface Web {
+  byId: Map<string, CanvasElement>;
+  faces: Map<string, number[]>;
+  relations: Relation[];
+  holder: Map<string, string>;
+  reach: Map<string, { steps: number; next: string | null }>;
+}
+
+function readWeb(project: CXDProject): Web {
   const all = project.canvasLayout?.elements || [];
   const byId = new Map(all.map((el) => [el.id, el] as [string, CanvasElement]));
-  const elements = new Map(
-    all.filter((el) => elementMatchesFace(el, MEANING_TAG, byId)).map((el) => [el.id, el] as [string, CanvasElement]),
-  );
-  const links = new Map<string, { from: string; to: string }>();
-  const join = (from: string, to: string) => {
-    if (from !== to && elements.has(from) && elements.has(to)) links.set([from, to].sort().join("|"), { from, to });
-  };
-  for (const edge of project.canvasLayout?.edges || []) join(edge.fromNodeId, edge.toNodeId);
-  elements.forEach((el) => el.containerId && join(el.containerId, el.id));
-  return { elements, links };
+  const boards = new Map(all.flatMap((el) => (el.type === "board" ? [[el.childBoardId, el.id] as [string, string]] : [])));
+
+  const faces = new Map<string, number[]>();
+  const reach: Web["reach"] = new Map();
+  for (const el of all) {
+    const tags = getEffectiveHypercubeTags(el, byId);
+    faces.set(el.id, tags.flatMap((t) => FACE_OF_TAG.get(t) ?? []));
+    if (tags.includes("Core") || (el.type === "experienceBlock" && el.componentKey === "intentionCore")) reach.set(el.id, { steps: 0, next: null });
+  }
+
+  const relations: Relation[] = [];
+  const holder = new Map<string, string>();
+  for (const e of project.canvasLayout?.edges || []) {
+    if (e.fromNodeId !== e.toNodeId && byId.has(e.fromNodeId) && byId.has(e.toNodeId)) {
+      relations.push({ id: e.id, from: e.fromNodeId, to: e.toNodeId, kind: "connector", label: plain(e.label?.text) || undefined });
+    }
+  }
+  for (const el of all) {
+    const inside = (el.containerId && byId.has(el.containerId) ? el.containerId : undefined) ?? (el.boardId ? boards.get(el.boardId) : undefined);
+    if (!inside || inside === el.id) continue;
+    holder.set(el.id, inside);
+    relations.push({ id: `holds:${el.id}`, from: inside, to: el.id, kind: "holds" });
+  }
+
+  const joined = new Map<string, string[]>();
+  const join = (a: string, b: string) => joined.set(a, [...(joined.get(a) ?? []), b]);
+  relations.forEach(({ from, to }) => {
+    join(from, to);
+    join(to, from);
+  });
+  // Outwards from the core, so each element learns its shortest way in.
+  const queue = Array.from(reach.keys());
+  for (let i = 0; i < queue.length; i++) {
+    const here = reach.get(queue[i])!;
+    for (const other of joined.get(queue[i]) ?? []) {
+      if (reach.has(other)) continue;
+      reach.set(other, { steps: here.steps + 1, next: queue[i] });
+      queue.push(other);
+    }
+  }
+  return { byId, faces, relations, holder, reach };
+}
+
+function wayIn(web: Web, id: string): string[] {
+  const via: string[] = [];
+  let at = web.reach.get(id)?.next ?? null;
+  while (at && via.length < 4) {
+    via.push(getElementTitle(web.byId.get(at)!));
+    at = web.reach.get(at)?.next ?? null;
+  }
+  return via;
 }
 
 /** What a reader would notice changing about an element. */
@@ -133,99 +264,324 @@ const elementWeight = (el: CanvasElement): number => {
   return Math.min(1, 0.3 + (0.7 * (words(content) + words(noteTitle) + words(noteBody) + words(label))) / ELEMENT_WORDS);
 };
 
-/** The face as it is and, when a proposal is waiting, what applying it would do. */
-export function buildConstellation(project: CXDProject, proposed?: CXDProject | null): Constellation {
-  const now = readFace(project);
-  const next = proposed ? readFace(proposed) : now;
+/** How brightly the core burns: the project's intention, 0..1. */
+export function coreWeight(project: CXDProject): number {
+  return Math.min(1, (words(project.intentionCore?.mainConcept) + words(project.intentionCore?.coreMessage)) / CONCEPT_WORDS);
+}
 
-  const stars: Star[] = ANCHORS.map(({ field, label, u, v, d }) => {
-    const before = project.contextAndMeaning?.[field] || "";
-    const after = proposed ? proposed.contextAndMeaning?.[field] || "" : before;
+const STAGE_SECTIONS: Record<string, string> = { sensoryDomains: "sensory", presenceTypes: "presence", realityPlanes: "reality" };
+
+/** At one stage, when the question is asked per stage. */
+const atStage = (path: string, stageId?: string | null): string => {
+  const [section, code] = path.split(".");
+  return stageId && STAGE_SECTIONS[section] ? `stages.${stageId}.${STAGE_SECTIONS[section]}.${code}` : path;
+};
+
+/** An answer as it stands. */
+function readConcept(project: CXDProject, path: string, stageId?: string | null): { weight: number; excerpt: string } {
+  const section = path.split(".")[0];
+  const value = readFramingValue(project, atStage(path, stageId));
+  if (section === "realityPlanes") {
+    if (!value) return { weight: 0, excerpt: "Not used" };
+    const how = plain(readFramingValue(project, `${path}.interface`));
+    return { weight: how ? 1 : 0.6, excerpt: how ? shorten(how) : "In use, with no interface described yet" };
+  }
+  if (typeof value === "number") return { weight: Math.min(1, value / 100), excerpt: value > 0 ? `${value}%` : "Not used" };
+  const text = plain(value);
+  return { weight: Math.min(1, words(text) / CONCEPT_WORDS), excerpt: text ? shorten(text) : "Not written yet" };
+}
+
+const BARE = { faces: [] as number[], reach: null, via: [] as string[], holds: [] as Star["holds"], total: 0, reached: 0 };
+
+function conceptStars(face: number, project: CXDProject, proposed: CXDProject | null, stageId?: string | null): Star[] {
+  return conceptsOf(face).map(({ path, label, u, v, d }) => {
+    const said = (p: CXDProject) => [readFramingValue(p, atStage(path, stageId)), path.startsWith("realityPlanes") && readFramingValue(p, `${path}.interface`)].join("|");
     return {
-      id: anchorId(field),
-      kind: "anchor",
-      field,
-      label,
-      weight: Math.min(1, words(after) / ANCHOR_WORDS),
-      phase: before === after ? "solid" : "changing",
-      u,
-      v,
-      d,
+      ...BARE, id: conceptId(path), kind: "concept", type: CUBE_FACES[face].label, label, path, face, u, v, d,
+      ...readConcept(proposed ?? project, path, stageId),
+      phase: !proposed || said(project) === said(proposed) ? "solid" : "changing",
     };
   });
+}
 
+function coreStar(project: CXDProject, proposed: CXDProject | null, total: number, reached: number): Star {
+  const shown = proposed ?? project;
+  const said = (p: CXDProject) => plain(p.intentionCore?.mainConcept) || plain(p.intentionCore?.coreMessage);
+  return {
+    ...BARE, id: CORE_ID, kind: "core", type: "Your intention", label: "Core", face: -1, u: 0, v: 0, d: 1, total, reached,
+    weight: coreWeight(shown),
+    excerpt: shorten(said(shown)) || "Not written yet",
+    phase: said(project) === said(shown) && project.intentionCore?.coreMessage === shown.intentionCore?.coreMessage ? "solid" : "changing",
+  };
+}
+
+/** The whole cube: the core, the six faces with their concepts, and what the faces share. No single elements. */
+function wholeCube(project: CXDProject, proposed: CXDProject | null, stageId?: string | null): Constellation {
+  const web = readWeb(proposed ?? project);
+  const on = CUBE_FACES.map(() => [] as string[]);
+  const shared = new Map<string, Star["holds"]>();
+  const share = (a: number, b: number, id: string) => {
+    if (a === b) return;
+    const key = [a, b].sort().join("|");
+    const list = shared.get(key) ?? [];
+    if (!list.some((s) => s.id === id)) list.push({ id, label: getElementTitle(web.byId.get(id)!) });
+    shared.set(key, list);
+  };
+  web.faces.forEach((faces, id) => {
+    faces.forEach((a, i) => {
+      on[a].push(id);
+      faces.slice(i + 1).forEach((b) => share(a, b, id));
+    });
+  });
+  // A connector between two faces ties them together just as a shared element does.
+  web.relations.filter((r) => r.kind === "connector").forEach(({ from, to }) => {
+    web.faces.get(from)!.forEach((a) => web.faces.get(to)!.forEach((b) => share(a, b, from)));
+  });
+
+  const reaches = (id: string) => web.reach.has(id);
+  const concepts = CUBE_FACES.flatMap((_, i) => conceptStars(i, project, proposed, stageId));
+  const hubs: Star[] = CUBE_FACES.map((f, i) => {
+    const own = concepts.filter((c) => c.face === i);
+    const reached = on[i].filter(reaches).length;
+    return {
+      ...BARE, id: faceId(i), kind: "face", type: "Face", label: f.label, toFace: i, face: i, u: 0, v: 0, d: 0.02,
+      weight: Math.min(1, own.reduce((sum, c) => sum + c.weight, 0) / own.length + Math.min(on[i].length, 10) / 20),
+      excerpt: f.semanticRole, phase: own.some((c) => c.phase !== "solid") ? "changing" : "solid", total: on[i].length, reached,
+    };
+  });
+  const placed = new Set(on.flat());
+  const reached = Array.from(placed).filter(reaches).length;
+
+  const links: StarLink[] = [];
+  hubs.forEach((h, i) => {
+    if (h.total === 0) return;
+    links.push({
+      id: `core|${h.id}`, from: h.id, to: CORE_ID, kind: "core", phase: "solid",
+      through: on[i].filter(reaches).map((id) => ({ id, label: getElementTitle(web.byId.get(id)!) })),
+    });
+  });
+  shared.forEach((through, key) => {
+    const [a, b] = key.split("|").map(Number);
+    links.push({ id: `bridge|${key}`, from: faceId(a), to: faceId(b), kind: "bridge", phase: "solid", through });
+  });
+  return { face: null, stars: [coreStar(project, proposed, placed.size, reached), ...hubs, ...concepts], links, hidden: 0, total: placed.size, reached };
+}
+
+/** Does this title name the concept, as a whole word? "Haptic floor" names Haptic; "Storyboard" does not name Story. */
+function namesConcept(title: string, { label, aliases }: Concept): boolean {
+  const has = (text: string, flags: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${text}($|[^\\p{L}\\p{N}])`, `u${flags}`).test(title);
+  // Codes such as VR or CR only count as written; "or br" is not a plane.
+  return has(label, "i") || aliases.some((a) => has(a, ""));
+}
+
+interface FaceContent {
+  elements: Map<string, CanvasElement>;
+  /** Folded elements, by what they are folded into. */
+  folded: Map<string, string>;
+}
+
+function readFace(web: Web, face: number, fold: boolean, keep: Set<string>): FaceContent {
+  const here = new Map(Array.from(web.byId).filter(([id]) => web.faces.get(id)!.includes(face)));
+  const folded = new Map<string, string>();
+  if (fold) {
+    here.forEach((_, id) => {
+      if (keep.has(id)) return;
+      const seen = new Set([id]);
+      let top = id;
+      for (let up = web.holder.get(top); up && here.has(up) && !seen.has(up); up = web.holder.get(top)) {
+        seen.add(up);
+        top = up;
+      }
+      if (top !== id) folded.set(id, top);
+    });
+    folded.forEach((_, id) => here.delete(id));
+  }
+  return { elements: here, folded };
+}
+
+/** One face from the inside: its concepts, its elements, and the ways to the core and to other faces. */
+function openFace(face: number, project: CXDProject, proposed: CXDProject | null, stageId?: string | null): Constellation {
+  const nowWeb = readWeb(project);
+  const nextWeb = proposed ? readWeb(proposed) : nowWeb;
+  const count = (web: Web) => Array.from(web.faces.values()).filter((f) => f.includes(face)).length;
+  const fold = Math.max(count(nowWeb), count(nextWeb)) > FOLD_AT;
   // What is proposed is why the designer is looking, so it is never the part left out.
+  const fresh = new Set(Array.from(nextWeb.byId.keys()).filter((id) => !nowWeb.byId.has(id)));
+  const now = readFace(nowWeb, face, fold, fresh);
+  const next = proposed ? readFace(nextWeb, face, fold, fresh) : now;
+
+  const concepts = conceptStars(face, project, proposed, stageId);
+  const drawn = (id: string, folded: Map<string, string>) => folded.get(id) ?? id;
+
   const added = Array.from(next.elements.values()).filter((el) => !now.elements.has(el.id)).slice(0, MAX_ELEMENT_STARS);
   const existing = Array.from(now.elements.values()).slice(0, MAX_ELEMENT_STARS - added.length);
   const placed = new Map<string, Place>();
-  // Each anchor's name is written just under it; keep that strip free as well.
   const taken: Place[] = [
-    ...stars,
-    ...stars.flatMap((s) => [-0.32, 0, 0.32].map((aside) => ({ u: s.u + aside, v: s.v + 0.17, d: s.d }))),
+    { u: 0, v: 0, d: 1 },
+    ...concepts,
+    // Each concept's name is written just under it; keep that strip free as well.
+    ...concepts.flatMap((s) => [-0.32, 0, 0.32].map((aside) => ({ u: s.u + aside, v: s.v + 0.17, d: s.d }))),
   ];
+  const elementStars: Star[] = [];
   const queue = new Map([...existing, ...added].map((el) => [el.id, el] as [string, CanvasElement]));
   const settle = (el: CanvasElement) => {
     // Out of the queue first, so containers that hold each other can't loop.
     if (!queue.delete(el.id)) return;
+    const web = nextWeb.byId.has(el.id) ? nextWeb : nowWeb;
     // A container goes before what it holds, which gathers round it. Otherwise
     // the project's own order: new elements join at the end and move nothing.
-    const holder = el.containerId ? queue.get(el.containerId) : undefined;
+    const inside = web.holder.get(el.id);
+    const holder = inside ? queue.get(inside) : undefined;
     if (holder) settle(holder);
-    const spot = place(el.id, taken, el.containerId ? placed.get(el.containerId) : undefined);
-    placed.set(el.id, spot);
-    taken.push(spot);
     const after = next.elements.get(el.id);
     const before = now.elements.get(el.id);
     const shown = after ?? el;
-    stars.push({
-      id: el.id,
-      kind: "element",
-      label: getElementTitle(shown),
+    const title = getElementTitle(shown);
+    const named = conceptsOf(face).find((c) => namesConcept(title, c));
+    const spot = place(el.id, taken, (inside ? placed.get(inside) : undefined) ?? named);
+    placed.set(el.id, spot);
+    taken.push(spot);
+    const content = after ? next : now;
+    elementStars.push({
+      ...BARE, ...spot, id: el.id, kind: "element", face, label: title, type: elementTypeName(shown),
+      excerpt: shorten(plain(getElementBody(shown))),
       weight: elementWeight(shown),
       phase: !after ? "leaving" : !before ? "ghost" : gist(before) !== gist(after) ? "changing" : "solid",
-      ...spot,
+      faces: web.faces.get(el.id)!.filter((f) => f !== face),
+      reach: web.reach.get(el.id)?.steps ?? null,
+      via: wayIn(web, el.id),
+      holds: Array.from(content.folded).filter(([, top]) => top === el.id).map(([id]) => ({ id, label: getElementTitle(web.byId.get(id)!) })),
     });
   };
   Array.from(queue.values()).forEach(settle);
 
-  const links: StarLink[] = [];
-  const written = stars.filter((s) => s.kind === "anchor" && s.weight > 0);
-  written.forEach((a, i) =>
-    written.slice(i + 1).forEach((b) =>
-      links.push({ from: a.id, to: b.id, phase: a.phase === "solid" && b.phase === "solid" ? "solid" : "ghost" }),
-    ),
-  );
-  const drawn = new Set(placed.keys());
-  new Map([...Array.from(now.links), ...Array.from(next.links)]).forEach((link, key) => {
-    if (!drawn.has(link.from) || !drawn.has(link.to)) return;
-    links.push({ ...link, phase: !next.links.has(key) ? "leaving" : !now.links.has(key) ? "ghost" : "solid" });
+  /** Every line in one version of the project. */
+  const linksIn = (web: Web, content: FaceContent, source: CXDProject): Map<string, StarLink> => {
+    const links = new Map<string, StarLink>();
+    const add = (link: Omit<StarLink, "phase" | "through"> & { through?: StarLink["through"] }) => {
+      if (!links.has(link.id)) links.set(link.id, { through: [], ...link, phase: "solid" });
+    };
+    const has = (id: string) => placed.has(id) && content.elements.has(id);
+    const outward = (id: string, to: number, through: Star["holds"][number]) => {
+      const key = `${id}|${faceId(to)}`;
+      const line = links.get(key);
+      if (!line) add({ id: key, from: id, to: faceId(to), kind: "face", through: [through] });
+      else if (!line.through.some((t) => t.id === through.id)) line.through.push(through);
+    };
+    for (const r of web.relations) {
+      const [a, b] = [drawn(r.from, content.folded), drawn(r.to, content.folded)];
+      if (a !== b && has(a) && has(b)) add({ id: [a, b].sort().join("|"), from: a, to: b, kind: r.kind, label: r.label });
+      if (r.kind !== "connector" || has(a) === has(b)) continue;
+      const [here, there] = has(a) ? [a, r.to] : [b, r.from];
+      web.faces.get(there)!.filter((f) => f !== face).forEach((f) => outward(here, f, { id: there, label: getElementTitle(web.byId.get(there)!) }));
+    }
+    const section = CUBE_FACES[face].id === "presence" ? "presenceTypes" : CUBE_FACES[face].id;
+    content.elements.forEach((el, id) => {
+      if (!has(id)) return;
+      web.faces.get(id)!.filter((f) => f !== face).forEach((f) => outward(id, f, { id, label: getElementTitle(el) }));
+      const title = getElementTitle(el);
+      const shows = el.type === "experienceBlock" && el.componentKey === section;
+      conceptsOf(face).forEach((c) => {
+        if (shows ? readConcept(source, c.path, stageId).weight > 0 : namesConcept(title, c)) {
+          add({ id: `${id}|${conceptId(c.path)}`, from: id, to: conceptId(c.path), kind: shows ? "shows" : "names" });
+        }
+      });
+      const way = web.reach.get(id);
+      // Drawn from the last element on this face; the ones before it lead there by their own lines.
+      if (way && (way.next === null || !has(drawn(way.next, content.folded)))) add({ id: `${id}|${CORE_ID}`, from: id, to: CORE_ID, kind: "core" });
+    });
+    if (coreWeight(source) > 0) {
+      conceptsOf(face).forEach((c) => {
+        if (readConcept(source, c.path, stageId).weight > 0) add({ id: `${conceptId(c.path)}|${CORE_ID}`, from: conceptId(c.path), to: CORE_ID, kind: "core" });
+      });
+    }
+    return links;
+  };
+  const nowLinks = linksIn(nowWeb, now, project);
+  const nextLinks = proposed ? linksIn(nextWeb, next, proposed) : nowLinks;
+  const links: StarLink[] = Array.from(new Map([...Array.from(nowLinks), ...Array.from(nextLinks)]).values()).map((link) => ({
+    ...link,
+    phase: !nextLinks.has(link.id) ? "leaving" : !nowLinks.has(link.id) ? "ghost" : "solid",
+  }));
+
+  const ways: Star[] = CUBE_FACES.flatMap((f, i) => {
+    const through = links.filter((l) => l.to === faceId(i));
+    if (through.length === 0) return [];
+    return [{
+      ...BARE, id: faceId(i), kind: "face" as const, type: "Face", label: f.label, toFace: i, face, ...wayTo(face, i), d: 0,
+      weight: Math.min(1, 0.3 + through.length / 8), excerpt: f.semanticRole, phase: "solid" as const, total: through.length,
+    }];
   });
 
-  const total = new Set([...Array.from(now.elements.keys()), ...Array.from(next.elements.keys())]).size;
-  return { stars, links, hidden: total - drawn.size };
+  const everyone = Array.from(nextWeb.byId.keys()).filter((id) => nextWeb.faces.get(id)!.includes(face));
+  const reached = everyone.filter((id) => nextWeb.reach.has(id)).length;
+  return {
+    face,
+    stars: [coreStar(project, proposed, everyone.length, reached), ...concepts, ...ways, ...elementStars],
+    links,
+    hidden: new Set([...Array.from(now.elements.keys()), ...Array.from(next.elements.keys())]).size - placed.size,
+    total: everyone.length,
+    reached,
+  };
 }
 
-/**
- * Which of these stars should carry their name above instead of below, so that
- * names shown together don't land on each other.
- */
-export function namesAbove(named: Pick<Star, "id" | "u" | "v" | "kind">[]): Set<string> {
-  const above = new Set<string>();
-  const used: { u: number; v: number }[] = [];
-  // Anchors keep their names underneath; the others fit in around them.
-  for (const s of [...named].sort((a, b) => Number(b.kind === "anchor") - Number(a.kind === "anchor"))) {
-    const crowding = (v: number) =>
-      used.reduce((sum, o) => sum + Math.max(0, 1 - Math.abs(o.u - s.u) / 0.65) * Math.max(0, 1 - Math.abs(o.v - v) / 0.24), 0);
-    const [below, over] = [s.v + 0.17, s.v - 0.17];
-    const up = s.kind !== "anchor" && crowding(over) < crowding(below);
-    if (up) above.add(s.id);
-    used.push({ u: s.u, v: up ? over : below }, { u: s.u, v: s.v });
+/** The cube as it is and, when a proposal is waiting, what applying it would do. */
+export function buildConstellation(
+  project: CXDProject,
+  { face = null, proposed = null, stageId }: { face?: number | null; proposed?: CXDProject | null; stageId?: string | null } = {},
+): Constellation {
+  return face === null ? wholeCube(project, proposed, stageId) : openFace(face, project, proposed, stageId);
+}
+
+export interface Focus {
+  stars: Set<string>;
+  links: Set<string>;
+}
+
+/** Points at every element with no way to the core. */
+export const LOOSE = "loose";
+
+/** Everything that belongs with one star or line: its own connections, and its way to the core. */
+export function focusOn({ face, stars, links }: Constellation, id: string): Focus | null {
+  if (id === LOOSE) return { stars: new Set([CORE_ID, ...stars.filter((s) => s.kind === "element" && s.reach === null).map((s) => s.id)]), links: new Set() };
+  const line = links.find((l) => l.id === id);
+  if (line) return { stars: new Set([line.from, line.to]), links: new Set([line.id]) };
+  if (!stars.some((s) => s.id === id)) return null;
+
+  const focus: Focus = { stars: new Set([id]), links: new Set() };
+  const take = (l: StarLink) => {
+    focus.links.add(l.id);
+    focus.stars.add(l.from).add(l.to);
+  };
+  links.filter((l) => l.from === id || l.to === id).forEach(take);
+  if (face === null) {
+    const at = stars.find((s) => s.id === id)!.toFace;
+    stars.filter((s) => s.kind === "concept" && s.face === at).forEach((s) => focus.stars.add(s.id));
+    return focus;
   }
-  return above;
-}
+  if (id === CORE_ID) return focus;
 
-/** How brightly the core burns: the project's intention, 0..1. */
-export function coreWeight(project: CXDProject): number {
-  const { mainConcept, coreMessage } = (project.intentionCore || {}) as { mainConcept?: string; coreMessage?: string };
-  return Math.min(1, (words(mainConcept) + words(coreMessage)) / ANCHOR_WORDS);
+  // Only lines that carry reach: a name in common is not a way to the core.
+  const carries = links.filter((l) => l.kind === "connector" || l.kind === "holds" || (l.kind === "core" && !l.from.startsWith("concept:")));
+  const cameBy = new Map<string, StarLink>();
+  const queue = [id];
+  const seen = new Set(queue);
+  for (let i = 0; i < queue.length && !seen.has(CORE_ID); i++) {
+    for (const l of carries) {
+      if (l.from !== queue[i] && l.to !== queue[i]) continue;
+      const other = l.from === queue[i] ? l.to : l.from;
+      if (seen.has(other)) continue;
+      seen.add(other);
+      cameBy.set(other, l);
+      queue.push(other);
+    }
+  }
+  if (seen.has(CORE_ID)) {
+    for (let at = CORE_ID; at !== id; ) {
+      const l = cameBy.get(at)!;
+      take(l);
+      at = l.from === at ? l.to : l.from;
+    }
+  }
+  return focus;
 }

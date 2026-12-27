@@ -61,8 +61,8 @@ interface HypercubeSceneProps {
   faceVisuals: Record<string, FaceVisual>;
   /** Faces a pending proposal would change: outlined until it is applied or discarded. */
   litFaces: string[];
-  /** A face with a 3D world behind it: its glass is clear so the world shows. */
-  glassFace: number | null;
+  /** The 3D layer is there: an open face's glass is clear so what is inside shows. */
+  glass: boolean;
   onSelectEdge: (index: number) => void;
 }
 
@@ -78,7 +78,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
   resonance,
   faceVisuals,
   litFaces,
-  glassFace,
+  glass,
   onSelectEdge: selectEdge,
 }: HypercubeSceneProps) {
   const rotation = useSyncExternalStore(rotationStore.subscribe, rotationStore.get, rotationStore.get);
@@ -92,9 +92,8 @@ export const HypercubeScene = React.memo(function HypercubeScene({
   }, [rotation.x, rotation.y]);
   // Looking straight into that world: the frame inside the cube steps back.
   const lookingIn =
-    glassFace !== null &&
-    currentFrontFaceIndex === glassFace &&
-    (focusedFaceIndex === glassFace || litFaces.includes(CUBE_FACES[glassFace].id));
+    glass &&
+    (focusedFaceIndex === currentFrontFaceIndex || litFaces.includes(CUBE_FACES[currentFrontFaceIndex].id));
 
   // v3: perspective face labels drawn AS IF written on each cube face (not flat
   // billboards). For each face we derive an affine transform mapping the label's
@@ -474,7 +473,8 @@ export const HypercubeScene = React.memo(function HypercubeScene({
             filter={
               isCoreSelected ? "url(#glow-pulsing)" : "url(#glow-stable)"
             }
-            opacity={lookingIn ? 0.3 : isHighlighted ? 0.9 : isMinimapMode ? 0.8 : 0.7}
+            // What meets at the core is drawn there, so its frame gives way to it.
+            opacity={lookingIn ? 0.3 : glass && isCoreSelected ? 0.32 : isHighlighted ? 0.9 : isMinimapMode ? 0.8 : 0.7}
             style={{
               transition:
                 "stroke 0.4s ease, stroke-width 0.4s ease, opacity 0.4s ease, filter 0.4s ease",
@@ -603,8 +603,8 @@ export const HypercubeScene = React.memo(function HypercubeScene({
 
           // Depth: near faces (small centerZ) read solid & glassy, far faces fade.
           const depthFactor = Math.max(0.28, 1 - (centerZ + 200) / 400);
-          const isGlass = faceIndex === glassFace;
-          const faceOpacity = isGlass && (isActive || isLit)
+          const isGlass = glass && interactionMode === "default" && (isFocused || isLit);
+          const faceOpacity = isGlass
             ? 0.12
             : isActive
             ? 0.52 // Active/front face — strongest

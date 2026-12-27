@@ -63,8 +63,10 @@ import { fixInstruction, fixLabel, insightFace, insightTask, loadDismissedInsigh
 import { changedFaces, previewProposal, type FaceChange, type PendingPreview } from "@/lib/map-preview";
 import { CUBE_SIZE, defaultCubeScale, workLayout } from "@/lib/map-layout";
 import { nextStep } from "@/lib/map-next-step";
-import { buildConstellation, coreWeight, type Star } from "@/lib/living-face/constellation";
+import { CORE_ID, LOOSE, buildConstellation, coreWeight, focusOn, type Star, type StarLink } from "@/lib/living-face/constellation";
+import { askAboutLink, askAboutStar, reachText, type AssistantDraft } from "@/lib/living-face/glance";
 import type { LivingFaceProps } from "./living-face/living-face";
+import { StarCard } from "./living-face/star-card";
 import { createTasksFromAI } from "@/lib/ai/task-creation-service";
 import type { AssistantFocus } from "@/lib/ai/assistant-focus";
 import { creditCostFor } from "@/lib/ai-credit-config";
@@ -80,7 +82,6 @@ import { HypercubeScene, toFaceVisual, type FaceVisual } from "./hypercube-scene
 import {
   CUBE_FACES,
   EDGE_ADJACENT_FACES,
-  FACE_NORMALS,
   GLYPHS,
   OUTER_SIZE,
   REST_ROTATION,
@@ -119,8 +120,9 @@ import type { EdgeInsight, EdgeInsightMode } from "@/lib/ai/edge-insight";
 // - Rotation, highlighting, and minimap state always consistent
 type InteractionMode = "default" | "explore";
 
-/** The first face with a 3D world behind its glass. */
-const LIVING_FACE = CUBE_FACES.findIndex((f) => f.id === "contextAndMeaning");
+const ALL_FACES = CUBE_FACES.map((_, i) => i);
+/** A list this long is quicker to search than to read. */
+const FILTER_FROM = 8;
 // Remembered while the app is open, so a slow device is not tested on every visit.
 let livingFaceRuledOut = false;
 
@@ -547,6 +549,12 @@ export function Hypercube3D({
   const [hasDragged, setHasDragged] = useState(false);
   const [isPanelOpen, setIsPanelOpen] = useState(true);
   const [isTaggedListOpen, setIsTaggedListOpen] = useState(false);
+  const [listQuery, setListQuery] = useState("");
+  // In the constellation: what is selected, what a list row points at, and
+  // whether the elements with no way to the core are being shown.
+  const [selectedStar, setSelectedStar] = useState<string | null>(null);
+  const [pointedStar, setPointedStar] = useState<string | null>(null);
+  const [showLoose, setShowLoose] = useState(false);
 
   // Two-mode interaction system per specification
   // DEFAULT: auto-rotate, non-interactive cube, face buttons are primary
@@ -1377,6 +1385,9 @@ export function Hypercube3D({
         if (interactionMode === "explore") {
           // Exit explore mode, return to default orientation
           exitExploreMode();
+        } else if (selectedStar || showLoose) {
+          setSelectedStar(null);
+          setShowLoose(false);
         } else if (focusedFaceIndex !== null || isCoreSelected) {
           // Clear selection in default mode
           returnToDefault();
@@ -1398,6 +1409,8 @@ export function Hypercube3D({
     exitExploreMode,
     focusedFaceIndex,
     isCoreSelected,
+    selectedStar,
+    showLoose,
   ]);
 
   const getTaggedElementsForFace = useMemo(() => {
@@ -1574,7 +1587,7 @@ export function Hypercube3D({
     return { scale, x: "50%", y: "50%" };
   }, [isWorking, layout, focusedFaceIndex, firstLit, interactionMode, exploreZoom, sceneSize.height]);
 
-  // The Meaning face's 3D world. The drawn cube is complete without it, so it
+  // What the design is made of, in 3D. The drawn cube is complete without it, so it
   // arrives when it is ready and leaves if the device can't keep up.
   const [LivingFace, setLivingFace] = useState<React.ComponentType<LivingFaceProps> | null>(null);
   useEffect(() => {
@@ -1590,17 +1603,42 @@ export function Hypercube3D({
     setLivingFace(null);
   }, []);
   const [assistantWorking, setAssistantWorking] = useState(false);
-  const constellation = useMemo(() => (project ? buildConstellation(project, preview?.project) : null), [project, preview]);
-  const workingOn = useMemo(() => (focusedFaceIndex !== null ? [FACE_NORMALS[focusedFaceIndex]] : FACE_NORMALS), [focusedFaceIndex]);
-  const openStar = (star: Star) => {
-    if (star.kind === "anchor") {
-      onSelectSection("contextAndMeaning");
-      return;
-    }
-    const element = project?.canvasLayout?.elements?.find((el: CanvasElement) => el.id === star.id);
+  // Inside the open face, or the one a proposal has turned to; otherwise the whole cube.
+  const insideFace = !isWorking || !layout.roomy ? null : firstLit ? CUBE_FACES.findIndex((f) => f.id === firstLit) : focusedFaceIndex;
+  const constellation = useMemo(
+    () => (project ? buildConstellation(project, { face: insideFace, proposed: preview?.project, stageId: selectedStageId }) : null),
+    [project, preview, insideFace, selectedStageId],
+  );
+  const workingOn = useMemo(() => (focusedFaceIndex !== null ? [focusedFaceIndex] : ALL_FACES), [focusedFaceIndex]);
+  useEffect(() => {
+    setSelectedStar(null);
+    setPointedStar(null);
+    setShowLoose(false);
+    setListQuery("");
+  }, [insideFace, currentChatKey]);
+  // Selected things can be deleted, or folded away, while they are selected.
+  const selected = useMemo(() => (LivingFace && constellation && selectedStar && focusOn(constellation, selectedStar) ? selectedStar : null), [LivingFace, constellation, selectedStar]);
+  // A card folded into its container is pointed at there.
+  const pointed = isTaggedListOpen && !selected && pointedStar
+    ? constellation?.stars.find((s) => s.id === pointedStar || s.holds.some((h) => h.id === pointedStar))?.id
+    : undefined;
+  const openElement = (id: string) => {
+    const element = project?.canvasLayout?.elements?.find((el: CanvasElement) => el.id === id);
     if (element && onPreviewElement) onPreviewElement(element);
-    else onNavigateToElement?.(star.id);
+    else onNavigateToElement?.(id);
   };
+  const openStar = (star: Star) => {
+    if (star.kind === "element") openElement(star.id);
+    else if (star.id === CORE_ID) onCoreClick();
+    else onSelectSection(CUBE_FACES[star.face].id);
+  };
+  const [draft, setDraft] = useState<(AssistantDraft & { id: string }) | undefined>();
+  const askStar = (star: Star, connect?: boolean) => setDraft({ id: uuidv4(), ...askAboutStar(star, project?.canvasLayout?.elements || [], connect) });
+  const askLink = (link: StarLink) => setDraft({ id: uuidv4(), ...askAboutLink(link, constellation!.stars, project?.canvasLayout?.elements || []) });
+  const looseCount = insideFace !== null && constellation ? constellation.total - constellation.reached : 0;
+  const listed = listQuery.trim()
+    ? focusedElementPreviews.filter((p: ElementPreview) => p.title.toLowerCase().includes(listQuery.trim().toLowerCase()))
+    : focusedElementPreviews;
 
   // One suggestion for where to start, shown while nothing is open.
   const projectId = project?.id;
@@ -1796,7 +1834,7 @@ export function Hypercube3D({
           resonance={resonance}
           faceVisuals={interactionMode === "explore" ? faceVisuals : preview?.visuals ?? shownVisuals}
           litFaces={litFaces}
-          glassFace={LivingFace ? LIVING_FACE : null}
+          glass={!!LivingFace}
           onSelectEdge={selectEdge}
         />
         {LivingFace && constellation && project && (
@@ -1806,12 +1844,15 @@ export function Hypercube3D({
             dockMs={dockMs}
             still={reduceMotion}
             constellation={constellation}
-            open={isWorking && layout.roomy && (focusedFaceIndex === LIVING_FACE || firstLit === CUBE_FACES[LIVING_FACE].id)}
-            completion={(preview?.visuals ?? shownVisuals).contextAndMeaning.completion}
+            interactive={isWorking && layout.roomy}
+            completion={insideFace === null ? 0.5 : (preview?.visuals ?? shownVisuals)[CUBE_FACES[insideFace].id].completion}
             core={coreWeight(project)}
             working={assistantWorking}
             workingOn={workingOn}
+            focusId={pointed ?? selected ?? (showLoose ? LOOSE : null)}
+            onSelect={setSelectedStar}
             onOpenStar={openStar}
+            onGoToFace={selectFace}
             onUnavailable={dropLivingFace}
           />
         )}
@@ -2224,7 +2265,8 @@ export function Hypercube3D({
                 {/* Arrow Down - rotates cube to bring BOTTOM face to front */}
                 <button
                   onClick={rotateDown}
-                  className="pointer-events-auto absolute bottom-[-10px] left-1/2 -translate-x-1/2 p-2 rounded-lg backdrop-blur-sm border transition-all bg-card/80 border-border/50 hover:bg-card hover:border-primary/40 hover:scale-110"
+                  // The open card takes its place.
+                  className={cn("pointer-events-auto absolute bottom-[-10px] left-1/2 -translate-x-1/2 p-2 rounded-lg backdrop-blur-sm border transition-all bg-card/80 border-border/50 hover:bg-card hover:border-primary/40 hover:scale-110", selected && "invisible")}
                   title="Rotate Down (bring top face forward)"
                 >
                   <ChevronDown className="w-5 h-5 text-foreground/80" />
@@ -2253,16 +2295,16 @@ export function Hypercube3D({
 
         {isWorking && layout.roomy && (
           <div
-            className="pointer-events-none absolute z-10 flex justify-center px-2"
-            // Just below the lower turn arrow.
+            className={cn("pointer-events-none absolute z-10 flex justify-center px-2", selected && "invisible")}
+            // Just below the lower turn arrow, where the open card goes too.
             style={{ left: layout.left, width: layout.right - layout.left, top: `calc(${layout.cube.y} + ${Math.round((layout.cube.scale * CUBE_SIZE) / 2 + 54)}px)` }}
           >
             <MapReadout
               title={focusedFace ? focusedFace.label : isCoreSelected ? "Core" : "Whole experience"}
               detail={
                 focusedFace
-                  ? `${Math.round(shownVisuals[focusedFace.id].completion * 100)}% developed${selectedStage && focusedFace.id in (activeStageFaces ?? {}) ? ` in ${selectedStage.name}` : ""}`
-                  : selectedStage ? selectedStage.name : ""
+                  ? `${Math.round(shownVisuals[focusedFace.id].completion * 100)}% developed${selectedStage && focusedFace.id in (activeStageFaces ?? {}) ? ` in ${selectedStage.name}` : ""}${constellation?.total ? ` · ${reachText(constellation.total, constellation.reached)}` : ""}`
+                  : [selectedStage?.name, constellation && reachText(constellation.total, constellation.reached)].filter(Boolean).join(" · ")
               }
               changes={faceChanges}
             />
@@ -2842,6 +2884,8 @@ export function Hypercube3D({
                 onWorkingChange={setAssistantWorking}
                 changeRequest={changeRequest}
                 onChangeRequestTaken={() => setChangeRequest(undefined)}
+                draft={draft}
+                onDraftTaken={() => setDraft(undefined)}
                 sizeVariant={
                   isGeneralChatActive && !focusedFace && !isCoreSelected
                     ? "assistant"
@@ -2863,7 +2907,19 @@ export function Hypercube3D({
                 {suggestNote}
               </div>
             )}
-            {isTaggedListOpen && focusedElementPreviews.length > 0 && (() => {
+            {selected && constellation && (
+              <StarCard
+                constellation={constellation}
+                selected={selected}
+                onSelect={setSelectedStar}
+                onGoToFace={selectFace}
+                onOpenElement={openElement}
+                onOpenStar={openStar}
+                onAskStar={askStar}
+                onAskLink={askLink}
+              />
+            )}
+            {!selected && isTaggedListOpen && focusedElementPreviews.length > 0 && (() => {
               const railHue = focusedFace ? focusedFace.tint.hue : 270; // Purple for core
               return (
                 <div
@@ -2874,7 +2930,18 @@ export function Hypercube3D({
                     borderColor: `hsl(${railHue} 40% 45% / 0.35)`,
                   } as React.CSSProperties}
                 >
-                  {focusedElementPreviews.map((preview: ElementPreview) => {
+                  {focusedElementPreviews.length >= FILTER_FROM && (
+                    <input
+                      type="search"
+                      value={listQuery}
+                      onChange={(e) => setListQuery(e.target.value)}
+                      placeholder="Find an element"
+                      aria-label="Find an element"
+                      className="sticky top-0 z-10 h-8 w-full rounded-lg border border-white/15 bg-[#140f1f] px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-white/40"
+                    />
+                  )}
+                  {listed.length === 0 && <p className="px-2.5 py-2 text-xs text-muted-foreground">Nothing here is called that</p>}
+                  {listed.map((preview: ElementPreview) => {
                     const Icon = ELEMENT_TYPE_ICONS[preview.type] || Box;
                     const element = activeTaggedElements.find(
                       (el: CanvasElement) => el.id === preview.id,
@@ -2882,6 +2949,8 @@ export function Hypercube3D({
                     return (
                       <div
                         key={preview.id}
+                        onMouseEnter={() => setPointedStar(preview.id)}
+                        onMouseLeave={() => setPointedStar(null)}
                         className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-white/15 bg-transparent hover:border-white/30 transition-all group"
                         style={{
                           borderLeftColor: `hsl(${railHue} 45% 52%)`,
@@ -2918,7 +2987,21 @@ export function Hypercube3D({
                 </div>
               );
             })()}
-            <div className="flex items-center gap-2">
+            <div className={cn("flex items-center gap-2", selected && "hidden")}>
+              {LivingFace && looseCount > 0 && looseCount < (constellation?.total ?? 0) && (
+                <button
+                  type="button"
+                  onClick={() => setShowLoose((on) => !on)}
+                  aria-pressed={showLoose}
+                  title="Show the elements that no connector or container links to the core"
+                  className={cn(
+                    "pointer-events-auto flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-medium shadow-lg backdrop-blur transition-colors",
+                    showLoose ? "border-amber-300/70 bg-amber-400/20 text-amber-100" : "border-amber-300/30 bg-card/85 text-amber-200 hover:bg-amber-400/10",
+                  )}
+                >
+                  <Target className="h-3.5 w-3.5" /> {looseCount} not connected
+                </button>
+              )}
               {focusedElementPreviews.length > 0 && (
                 <button
                   type="button"
