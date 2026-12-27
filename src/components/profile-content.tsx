@@ -26,7 +26,6 @@ import {
 } from 'lucide-react';
 import { useSubscription } from '@/hooks/use-subscription';
 import { useAICredits } from '@/hooks/use-ai-credits';
-import { AI_MODELS } from '@/lib/ai-credit-config';
 import { UpgradeModal } from '@/components/upgrade-modal';
 import { CreditTopUpModal } from '@/components/cxd/credit-topup-modal';
 import { CalendarSyncDialog } from '@/components/calendar-sync-dialog';
@@ -86,7 +85,6 @@ export function ProfileContent({ userId, userEmail }: ProfileContentProps) {
     totalCredits,
     isLow: creditsLow,
     isDepleted: creditsDepleted,
-    selectedModel,
     isLoading: creditsLoading,
   } = useAICredits();
 
@@ -466,14 +464,6 @@ export function ProfileContent({ userId, userEmail }: ProfileContentProps) {
                       Credits depleted. Top up to continue using AI features.
                     </p>
                   )}
-                </div>
-
-                {/* Active Model */}
-                <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
-                  <span className="text-sm text-white/60">Active Model</span>
-                  <Badge className="bg-violet-500/20 text-violet-400 border-violet-500/30">
-                    {AI_MODELS[selectedModel]?.name ?? selectedModel}
-                  </Badge>
                 </div>
 
                 {/* Top Up Button */}

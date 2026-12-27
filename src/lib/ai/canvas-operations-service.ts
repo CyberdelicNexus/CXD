@@ -23,7 +23,7 @@ function isPlanTask(el: CanvasElement): boolean {
 
 export async function proposeCanvasOperations(
   instruction: string,
-  options: { provider?: string; selectedElementIds?: string[]; groundingText?: string; planTasksOnly?: boolean; taggedIds?: string[]; earlierTaggedIds?: string[] } = {},
+  options: { selectedElementIds?: string[]; groundingText?: string; planTasksOnly?: boolean; taggedIds?: string[]; earlierTaggedIds?: string[] } = {},
 ): Promise<ProposeResult> {
   try {
     if (!instruction || !instruction.trim()) {
@@ -68,7 +68,6 @@ export async function proposeCanvasOperations(
         instruction: fullInstruction,
         projectContext,
         inventory,
-        provider: options.provider,
       }),
     });
 

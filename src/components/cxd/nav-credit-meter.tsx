@@ -1,65 +1,27 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { Zap, Check, ChevronDown } from "lucide-react";
+import { Key, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAICredits } from "@/hooks/use-ai-credits";
 import { useSubscription } from "@/hooks/use-subscription";
 import { CreditTopUpModal } from "@/components/cxd/credit-topup-modal";
-import { AIProviderIcon } from "@/components/cxd/ai-provider-icons";
-import { AI_MODELS, BUILDS_WITH_SELECTED, RECOMMENDED_MODEL_ID, type ModelId, creditCostFor, getAllowedModels } from "@/lib/ai-credit-config";
+import { canBringOwnKeys, creditCostFor } from "@/lib/ai-credit-config";
 
-// What a model really costs to use. Credits are charged per action and per
-// provider family (CREDIT_COSTS), not per model, so every Claude model costs
-// the same per message and the same per canvas build. The earlier label read
-// a per-model "weight" that nothing is billed by.
-const costsOf = (modelId: ModelId) => ({
-  chat: creditCostFor("chat", modelId),
-  build: creditCostFor("canvasOperations", modelId),
-});
-/** The model that draws canvas builds for a family, whichever of its models is selected. */
-const BUILDS_WITH: Record<string, string> = { anthropic: "Claude Sonnet 5.5", google: "Gemini 2.5 Pro" };
-
-// Helper to get short model label for display
-function getShortModelLabel(modelId: ModelId): string {
-  const labels: Record<ModelId, string> = {
-    'gemini-2.0-flash': 'Gemini Flash',
-    'kimi': 'Kimi',
-    'claude-haiku-4.5': 'Haiku',
-    'gemini-2.5-pro': 'Gemini Pro',
-    'claude-sonnet-4.5': 'Sonnet',
-    'claude-opus-4.6': 'Opus',
-  };
-  return labels[modelId] || AI_MODELS[modelId]?.name || modelId;
-}
-
-export function NavCreditMeter() {
-  const { hasAI, subscription, plan } = useSubscription();
+export function NavCreditMeter({ onOpenAISettings }: { onOpenAISettings: () => void }) {
+  const { hasAI, subscription } = useSubscription();
   const {
     remainingCredits,
     totalCredits,
     isLow,
     isDepleted,
-    selectedModel,
+    ownKey,
     isLoading,
-    refetch,
-    setSelectedModel,
   } = useAICredits();
 
   const [isOpen, setIsOpen] = useState(false);
   const [showTopUp, setShowTopUp] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-
-  // Get allowed models for user's tier
-  const planId = subscription?.plan_id || 'free';
-  const allowedModels = getAllowedModels(planId as any) || [];
-
-  // Refetch on AI credit change events (fired after streaming completes)
-  useEffect(() => {
-    const handler = () => refetch();
-    window.addEventListener("ai-credits-changed", handler);
-    return () => window.removeEventListener("ai-credits-changed", handler);
-  }, [refetch]);
 
   // Close on outside click
   useEffect(() => {
@@ -78,8 +40,10 @@ export function NavCreditMeter() {
   if (!hasAI) return null;
   if (isLoading) return null;
 
+  // On the user's own key an empty balance stops nothing, so it isn't a warning.
+  const empty = isDepleted && !ownKey;
+  const low = isLow && !ownKey;
   const percentage = totalCredits > 0 ? Math.round((remainingCredits / totalCredits) * 100) : 0;
-  const shortLabel = getShortModelLabel(selectedModel);
 
   return (
     <div className="relative" ref={ref}>
@@ -88,20 +52,20 @@ export function NavCreditMeter() {
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
           "h-10 w-10 flex items-center justify-center rounded-full transition-all active:scale-95 group",
-          isDepleted
+          empty
             ? "bg-red-500/10 border border-red-500/20 hover:bg-red-500/15"
-            : isLow
+            : low
               ? "bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/15"
               : "bg-white/[0.05] border border-white/10 hover:bg-violet-600/20 hover:border-violet-500/50 hover:shadow-[0_0_15px_rgba(139,92,246,0.3)]",
         )}
-        title={`${remainingCredits} / ${totalCredits} credits remaining`}
+        title={ownKey ? "Running on your own Claude key" : `${remainingCredits} / ${totalCredits} credits remaining`}
       >
         <Zap
           className={cn(
             "w-4 h-4 transition-colors",
-            isDepleted
+            empty
               ? "text-red-400"
-              : isLow
+              : low
                 ? "text-amber-400"
                 : "text-violet-400 group-hover:text-violet-300",
           )}
@@ -128,9 +92,9 @@ export function NavCreditMeter() {
               <div
                 className={cn(
                   "h-full rounded-full transition-all duration-500",
-                  isDepleted
+                  empty
                     ? "bg-red-500"
-                    : isLow
+                    : low
                       ? "bg-amber-500"
                       : percentage > 50
                         ? "bg-emerald-500"
@@ -140,7 +104,7 @@ export function NavCreditMeter() {
               />
             </div>
 
-            {isDepleted && (
+            {empty && (
               <p className="text-[10px] text-red-400/80 mt-1.5">
                 Credits depleted. Messages won&apos;t send.
               </p>
@@ -150,83 +114,29 @@ export function NavCreditMeter() {
           {/* Divider */}
           <div className="border-t border-white/[0.06]" />
 
-          {/* Model selector */}
-          <div className="px-4 pt-3 pb-2">
-            <span className="text-[10px] text-white/40 uppercase tracking-wider font-medium">
-              Active Model
-            </span>
+          <div className="space-y-2 px-4 py-3 text-[11px] leading-relaxed text-white/50">
+            {ownKey ? (
+              <p className="flex items-start gap-2 text-emerald-300/90">
+                <Key className="mt-0.5 h-3 w-3 shrink-0" />
+                Running on your own Claude key. No credits are used.
+              </p>
+            ) : (
+              <p>
+                A message uses {creditCostFor("chat")} credit. A canvas change uses {creditCostFor("canvasOperations")}.
+              </p>
+            )}
+            {canBringOwnKeys(subscription?.plan_id || "free") && (
+              <button
+                className="text-violet-300 transition-colors hover:text-violet-200"
+                onClick={() => {
+                  setIsOpen(false);
+                  onOpenAISettings();
+                }}
+              >
+                {ownKey ? "Manage your key" : "Use your own Claude key"}
+              </button>
+            )}
           </div>
-          <div
-            className="max-h-80 overflow-y-auto"
-            style={{
-              scrollbarWidth: "thin",
-              scrollbarColor: "rgba(255,255,255,0.08) transparent",
-            }}
-          >
-            {allowedModels.map((modelId) => {
-              const model = AI_MODELS[modelId];
-              if (!model) return null;
-
-              const costs = costsOf(modelId);
-              const isSelected = selectedModel === modelId;
-              const isRecommended = modelId === RECOMMENDED_MODEL_ID;
-
-              return (
-                <button
-                  key={modelId}
-                  onClick={() => setSelectedModel(modelId)}
-                  className={cn(
-                    "w-full px-4 py-2.5 text-left flex items-center justify-between transition-colors",
-                    isSelected
-                      ? "bg-violet-500/10"
-                      : "hover:bg-white/[0.04]",
-                  )}
-                >
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <div className={cn(
-                      "flex items-center justify-center w-6 h-6 rounded-md border",
-                      isSelected
-                        ? "bg-violet-500/10 border-violet-500/20"
-                        : "bg-white/[0.03] border-white/[0.06]",
-                    )}>
-                      <AIProviderIcon provider={modelId} className={cn(
-                        "w-3.5 h-3.5 shrink-0",
-                        isSelected ? "text-violet-300" : "text-white/40",
-                      )} />
-                    </div>
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className={cn(
-                        "flex items-center gap-1.5 text-[13px] leading-tight",
-                        isSelected ? "text-white font-medium" : "text-white/80",
-                      )}>
-                        {model.name}
-                        {isRecommended && (
-                          <span className="rounded-full border border-violet-400/40 bg-violet-500/15 px-1.5 py-px text-[9px] font-medium uppercase tracking-wide text-violet-200">
-                            Recommended
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-[11px] leading-snug text-white/45">{model.summary}</span>
-                      <span className="text-[10px] leading-tight text-white/30">
-                        {costs.chat} credit{costs.chat !== 1 ? "s" : ""} per message · {costs.build} per canvas build
-                      </span>
-                    </div>
-                  </div>
-                  {isSelected && (
-                    <Check className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* What the choice does and does not change, stated plainly. */}
-          <p className="px-4 pb-3 pt-2 text-[10px] leading-relaxed text-white/35">
-            Your choice is the model that answers in chat. Canvas builds are drawn by{" "}
-            {BUILDS_WITH_SELECTED.includes(selectedModel)
-              ? `${AI_MODELS[selectedModel].name} too`
-              : `${BUILDS_WITH[AI_MODELS[selectedModel]?.provider] ?? "the family build model"}, the one tested for diagrams in this family`}.
-          </p>
 
           {/* Divider */}
           <div className="border-t border-white/[0.06]" />

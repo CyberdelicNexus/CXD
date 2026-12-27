@@ -5,8 +5,7 @@ import { TextStreamChatTransport } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCXDStore } from "@/store/cxd-store";
 import { getFullProjectContext, getFaceContext } from "@/utils/ai-context-aggregator";
-import type { AIProviderKey, AIChatMessage } from "@/types/ai-types";
-import type { ModelId } from "@/lib/ai-credit-config";
+import type { AIChatMessage } from "@/types/ai-types";
 import type { UIMessage } from "ai";
 
 // ─── Module-level in-memory cache ───────────────────────────────────
@@ -57,7 +56,6 @@ function saveToAPI(
 interface UseAIChatOptions {
   faceKey: string;
   projectId: string;
-  provider?: AIProviderKey | ModelId;
   enabled?: boolean;
   faceLabel?: string;
   faceHue?: number;
@@ -83,7 +81,6 @@ interface UseAIChatReturn {
 export function useAIChat({
   faceKey,
   projectId,
-  provider = "gemini",
   enabled = true,
   faceLabel,
   faceHue,
@@ -105,7 +102,7 @@ export function useAIChat({
 
   // Build extra body for the transport
   const extraBody = useMemo(() => {
-    if (!project) return { faceKey, provider, ...(extraContext || {}) };
+    if (!project) return { faceKey, ...(extraContext || {}) };
 
     const elements = project.canvasLayout?.elements || [];
     const edges = project.canvasLayout?.edges || [];
@@ -114,7 +111,6 @@ export function useAIChat({
     const body: Record<string, unknown> = {
       faceKey,
       projectContext: fullContext,
-      provider,
     };
 
     if (faceKey !== "general" && faceKey !== "core") {
@@ -122,7 +118,7 @@ export function useAIChat({
     }
 
     return { ...body, ...(extraContext || {}) };
-  }, [project, faceKey, provider, extraContext]);
+  }, [project, faceKey, extraContext]);
 
   // `useChat` does not recreate internal chat state when only transport changes.
   // Keep one transport instance and resolve request body dynamically per send.
@@ -144,12 +140,22 @@ export function useAIChat({
     messages: rawMessages,
     sendMessage: sdkSendMessage,
     status,
-    error,
+    error: rawError,
     setMessages,
   } = useChat({
     id: chatId,
     transport,
   });
+
+  // The transport throws the whole response body, which for our routes is JSON.
+  const error = useMemo(() => {
+    if (!rawError) return undefined;
+    try {
+      const body = JSON.parse(rawError.message);
+      if (typeof body?.error === "string") return new Error(body.error);
+    } catch { /* not one of ours: show it as it came */ }
+    return rawError;
+  }, [rawError]);
 
   // ─── Flush pending saves + restore cache on face/key change ───────
   useEffect(() => {

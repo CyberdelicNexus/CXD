@@ -41,21 +41,19 @@ async function main() {
   }
 
   const { generateObject } = await import("ai");
-  const { getModelInstance, getModelConfig } = await import("../provider-registry");
+  const { assistantModel, CANVAS_BUILD_OPTIONS } = await import("../provider-registry");
   const { canvasOperationsSchema, sanitizeCanvasOperations, CANVAS_OPERATIONS_GUIDE } =
     await import("../canvas-operations");
 
-  const providerArg = (process.argv[3] || "gemini") as "gemini" | "claude" | "kimi";
-  const modelConfig = getModelConfig(providerArg, "analysis");
-  const model = getModelInstance(providerArg, "analysis");
-  console.log(`provider=${providerArg} tierModel=${modelConfig.modelId} maxTokens=${modelConfig.maxTokens} isReasoning=${modelConfig.isReasoning}`);
+  const { model, modelId, maxTokens } = assistantModel("design");
+  console.log(`model=${modelId} maxTokens=${maxTokens}`);
 
   const systemPrompt = "You are the CXD canvas assistant.\n" + CANVAS_OPERATIONS_GUIDE;
   const userPrompt =
     `Canvas inventory (${inventory.totalCount} elements total):\n` +
     JSON.stringify(inventory.elements) +
     `\n\nSelected element ids: ${JSON.stringify(inventory.selectedIds)}` +
-    `\n\nInstruction:\n${process.argv[4] || 'put the selected elements into a container called "Experience Core"'}`;
+    `\n\nInstruction:\n${process.argv[3] || 'put the selected elements into a container called "Experience Core"'}`;
 
   try {
     const result = await generateObject({
@@ -63,8 +61,8 @@ async function main() {
       system: systemPrompt,
       prompt: userPrompt,
       schema: canvasOperationsSchema,
-      maxOutputTokens: modelConfig.maxTokens,
-      temperature: 0.3,
+      maxOutputTokens: maxTokens,
+      providerOptions: CANVAS_BUILD_OPTIONS,
     });
     console.log("\nRAW OBJECT:\n", JSON.stringify(result.object, null, 2).slice(0, 2500));
     const proposal = sanitizeCanvasOperations(result.object, inventory as never);

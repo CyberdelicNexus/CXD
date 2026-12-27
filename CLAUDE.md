@@ -104,26 +104,32 @@ These are load-bearing — see `~/.claude/.../memory/MEMORY.md` for the full wri
 
 ## AI features
 
+The assistant runs on **Claude only**. Model ids live in `src/lib/ai/assistant-models.ts`
+(client-safe); there is no model picker and no provider argument anywhere.
+
 Server routes live in `src/app/api/ai/*`. They share one skeleton — copy an existing
 route rather than reinventing it (`analyze`, `generate-elements`, `suggest-tags`):
 
 1. Auth via `createClient()` (`@/supabase/server`) → `getUser()`.
 2. Validate/bound the body (reject oversized input).
-3. Rate-limit (`checkRateLimit(user.id, "analysis", plan)`) + concurrency slot
-   (`acquire/releaseConcurrencySlot`) from `@/lib/ai/rate-limiter`.
-4. Deduct credits: `CREDIT_COSTS[action][provider]` + `supabase.rpc('deduct_ai_credits', …)`;
-   **gracefully skip** if the RPC is missing (`isMissing`), return 402 on cap/insufficient.
-5. Model via `getModelInstance(provider, tier)` where tier is `'chat'` (cheap) or
-   `'analysis'`. Prefer `'chat'` for light classification.
-6. For structured output use `generateObject({ schema })` (Vercel AI SDK + zod), then
+3. `openAIGate(supabase, userId, { route, bucket, cost })` (`src/lib/ai/ai-gate.ts`). It
+   reads the plan, picks up the user's own key, applies the per-minute limit
+   (`chat | analysis | changes`), takes a concurrency slot and charges credits. It returns
+   either the gate or the `NextResponse` to send back.
+4. Model via `assistantModel(task, access.ownKey)` where task is `'chat'`, `'light'` or
+   `'design'`. **Always pass `access.ownKey`**, or a user on their own key is billed to us.
+5. For structured output use `generateObject({ schema })` (Vercel AI SDK + zod), then
    **validate/convert server-side** — never return raw model output to the client
-   (see `element-generation.ts` and `tag-suggestion.ts` sanitizers).
-7. `AbortController` with a timeout, forward `request.signal`, release concurrency in
-   `finally`, `Sentry.captureException(e, { tags: { route } })` in catch.
+   (see `element-generation.ts` and `tag-suggestion.ts` sanitizers). If nothing usable is
+   left, `await access.refund()`.
+6. `AbortController` with a timeout, forward `request.signal`, `await access.release()` in
+   `finally`, and `aiFailureResponse(error, gate, route, fallback)` in catch: it releases,
+   refunds, reports to Sentry and says what went wrong (`ai-errors.ts` classifies by status
+   code; never match loose words like "rate").
 
-Credit costs and the `AIProviderKey`/`CreditAction` types are in `src/types/ai-types.ts`.
-Provider/model registry + tiers: `src/lib/ai/provider-registry.ts` (only `chat` and
-`analysis` tiers exist).
+Credit prices are `CREDIT_COSTS` in `src/types/ai-types.ts` (about one US cent each).
+Users' own keys are stored encrypted by `/api/ai/byok`; which plans can use them is
+`canBringOwnKeys` in `src/lib/ai-credit-config.ts`.
 
 Client side: services in `src/lib/ai/*-service.ts` call the route and, on success, place
 results through the store (`addCanvasElements` / `updateCanvasElement`). Keep AI-driven

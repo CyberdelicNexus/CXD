@@ -130,54 +130,16 @@ export interface ChatThread {
 }
 
 // ============================================================
-// Model & Provider Types
-// ============================================================
-
-export type AIProviderKey = 'claude' | 'gemini' | 'kimi';
-export type AIModelTier = 'chat' | 'analysis';
-
-export interface AIModelConfig {
-  provider: AIProviderKey;
-  tier: AIModelTier;
-  modelId: string;
-  displayName: string;
-  costMultiplier: number;
-  maxTokens: number;
-}
-
-// ============================================================
 // Credit System Types
 // ============================================================
 
-export interface UserAICredits {
-  userId: string;
-  monthlyAllowance: number;
-  usedThisPeriod: number;
-  addonCredits: number;
-  periodStart: string;
-  periodEnd: string;
-  selectedModel: AIProviderKey;
-}
-
-export interface CreditTransaction {
-  id: string;
-  userId: string;
-  amount: number;
-  balanceAfter: number;
-  reason: string;
-  modelUsed?: string;
-  projectId?: string;
-  faceKey?: string;
-  createdAt: string;
-}
-
 export type CreditAction = 'chat' | 'suggestion' | 'analyze' | 'erd' | 'generateElements' | 'canvasOperations';
 
-export const CREDIT_COSTS: Record<CreditAction, Record<AIProviderKey, number>> = {
-  chat: { claude: 2, gemini: 1, kimi: 1 },
-  suggestion: { claude: 2, gemini: 1, kimi: 1 },
-  analyze: { claude: 8, gemini: 4, kimi: 5 },
-  erd: { claude: 20, gemini: 12, kimi: 15 },
-  generateElements: { claude: 10, gemini: 5, kimi: 6 },
-  canvasOperations: { claude: 8, gemini: 4, kimi: 5 },
+export const CREDIT_COSTS: Record<CreditAction, number> = {
+  chat: 1,
+  suggestion: 2,
+  analyze: 8,
+  erd: 20,
+  generateElements: 10,
+  canvasOperations: 8,
 };

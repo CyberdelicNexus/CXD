@@ -110,8 +110,8 @@ export function AboutSettings() {
               <span className="text-foreground">Supabase</span>
             </div>
             <div className="flex items-center justify-between text-xs">
-              <span>AI Providers:</span>
-              <span className="text-foreground">Anthropic, Google, Moonshot</span>
+              <span>AI:</span>
+              <span className="text-foreground">Claude, by Anthropic</span>
             </div>
           </div>
         </div>

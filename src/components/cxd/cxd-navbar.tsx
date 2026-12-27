@@ -345,6 +345,7 @@ export function CXDNavbar() {
   const { credits } = useAICredits();
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"general" | "ai">("general");
   const [blockedFeature, setBlockedFeature] = useState<'plan-view' | 'tasks' | 'premium-ai' | 'templates' | 'collaboration' | 'canvases'>('plan-view');
   const [userEmail, setUserEmail] = useState<string | undefined>();
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -856,7 +857,7 @@ export function CXDNavbar() {
           {/* Collapsible button group: Tour, Shortcuts, Share, Export, Notifications */}
           {/* AI model selector — always visible */}
           {project && viewMode !== "home" && (
-            <NavCreditMeter />
+            <NavCreditMeter onOpenAISettings={() => { setSettingsTab("ai"); setShowSettingsModal(true); }} />
           )}
 
           {/* Collapsible button group: Tour, Shortcuts, Share, Export, Notifications */}
@@ -1088,7 +1089,7 @@ export function CXDNavbar() {
             userEmail={userEmail}
             aiCredits={credits}
             onLogout={handleLogout}
-            onOpenSettings={() => setShowSettingsModal(true)}
+            onOpenSettings={() => { setSettingsTab("general"); setShowSettingsModal(true); }}
             onOpenTemplates={() => setShowTemplatesModal(true)}
             onOpenVersionHistory={() => setShowVersionHistory(true)}
             plan={plan.id as any}
@@ -1119,6 +1120,7 @@ export function CXDNavbar() {
       {/* Settings Modal */}
       <SettingsModal
         isOpen={showSettingsModal}
+        defaultTab={settingsTab}
         onClose={() => setShowSettingsModal(false)}
       />
 

@@ -221,6 +221,18 @@ export const HypercubeScene = React.memo(function HypercubeScene({
           </feMerge>
         </filter>
 
+        {/* The corner sparks are a few pixels wide, so a halo that size needs far
+            more room than the bloom above or it is cut off as a square. */}
+        <filter id="glow-vertex" x="-300%" y="-300%" width="700%" height="700%">
+          <feGaussianBlur stdDeviation="5" result="halo" />
+          <feGaussianBlur stdDeviation="2" result="core" />
+          <feMerge>
+            <feMergeNode in="halo" />
+            <feMergeNode in="core" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+
         {/* Per-face glass gradients — light falls from the top, deepening toward the base */}
         {CUBE_FACES.map((face, i) => {
           const { hue, satBase, lightBase } = face.tint;
@@ -503,7 +515,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
             r={2 + depth * 2.4}
             fill="url(#vertex-spark)"
             opacity={(0.45 + depth * 0.5) * dim}
-            filter="url(#glow-bloom)"
+            filter="url(#glow-vertex)"
             className="vertex-twinkle"
             style={{ transition: "opacity 0.5s ease" }}
           />

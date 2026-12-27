@@ -9,17 +9,10 @@
 // 2. Org-wide DAILY spend alert. The hourly /api/cron/spend-monitor route
 //    pulls aggregate usage and fires a Sentry warning if total approximate
 //    USD spend exceeds the configured threshold.
-//
-// Approximate cost: the credit weights in ai-credit-config.ts are designed
-// such that 1 credit ≈ $0.0003 of provider API cost regardless of model
-// (cheap models cost 1 credit per call, expensive models cost ~35-58, both
-// scaled to roughly the same dollar amount per credit). 0.03 cents per
-// credit is good enough for budget alerting — not a billing source of truth.
 
-// Measured 2026-10 from real requests: a Claude canvas build costs about
-// $0.075 for 8 credits and a chat about $0.02 for 2, so one credit is roughly
-// one cent of API cost. The earlier 0.03 (a figure derived from the unused
-// per-model credit weights) made the org spend alert under-report by ~30x.
+// Measured 2026-10 from real requests: a canvas build costs about $0.075 for
+// 8 credits, so one credit is roughly one cent of API cost. Good enough for
+// budget alerting; not a billing source of truth.
 const CENTS_PER_CREDIT_DEFAULT = 1; // $0.01 per credit
 export const CENTS_PER_CREDIT = (() => {
   const raw = process.env.AI_CENTS_PER_CREDIT;

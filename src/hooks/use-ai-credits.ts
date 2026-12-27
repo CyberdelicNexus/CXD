@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { resolveSelectedModel, type ModelId } from '@/lib/ai-credit-config';
 
 // Module-level cache — shared across all hook instances.
 // Prevents N simultaneous DB reads when multiple components mount at once.
@@ -13,14 +12,18 @@ let _inFlight: Promise<AICreditsInfo | null> | null = null;
 function _invalidateCache() {
   _cachedCredits = null;
   _cacheTime = 0;
+  _inFlight = null;
 }
+
+// Registered on import, so it runs before any component's own listener refetches.
+if (typeof window !== 'undefined') window.addEventListener('ai-credits-changed', _invalidateCache);
 
 async function _fetchCreditsShared(): Promise<AICreditsInfo | null> {
   const now = Date.now();
   if (_cachedCredits && now - _cacheTime < CACHE_TTL) return _cachedCredits;
   if (_inFlight) return _inFlight;
 
-  _inFlight = fetch('/api/ai/credits')
+  const request: Promise<AICreditsInfo | null> = fetch('/api/ai/credits')
     .then((res) => {
       if (!res.ok) throw new Error('Failed to fetch credits');
       return res.json();
@@ -29,20 +32,25 @@ async function _fetchCreditsShared(): Promise<AICreditsInfo | null> {
       const d: AICreditsData = data?.credits;
       if (!d) return null;
       const total = d.monthlyAllowance + d.addonCredits;
-      _cachedCredits = {
+      const info: AICreditsInfo = {
         remaining: total - d.usedThisPeriod,
         total,
         used: d.usedThisPeriod,
         periodEnd: d.periodEnd ? new Date(d.periodEnd) : null,
-        selectedModel: resolveSelectedModel(d.selectedModel),
+        ownKey: d.ownKey === true,
       };
-      _cacheTime = Date.now();
-      return _cachedCredits;
+      // A request overtaken by a balance change must not cache its older answer.
+      if (_inFlight === request) {
+        _cachedCredits = info;
+        _cacheTime = Date.now();
+      }
+      return info;
     })
     .catch(() => null)
-    .finally(() => { _inFlight = null; });
+    .finally(() => { if (_inFlight === request) _inFlight = null; });
+  _inFlight = request;
 
-  return _inFlight;
+  return request;
 }
 
 export interface AICreditsData {
@@ -52,7 +60,7 @@ export interface AICreditsData {
   addonCredits: number;
   periodStart: string;
   periodEnd: string;
-  selectedModel: string;
+  ownKey?: boolean;
 }
 
 export interface AICreditsInfo {
@@ -60,7 +68,8 @@ export interface AICreditsInfo {
   total: number;
   used: number;
   periodEnd: Date | null;
-  selectedModel: ModelId;
+  /** The assistant runs on the user's own Claude key, so credits are not used. */
+  ownKey: boolean;
 }
 
 export interface CreditTransaction {
@@ -85,7 +94,6 @@ export function useAICredits() {
 
   const fetchCredits = useCallback(async () => {
     try {
-      setIsLoading(true);
       const result = await _fetchCreditsShared();
       setCredits(result);
     } catch (error) {
@@ -96,31 +104,9 @@ export function useAICredits() {
     }
   }, []);
 
-  const updateSelectedModel = useCallback(async (model: ModelId) => {
-    try {
-      const res = await fetch('/api/ai/credits', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ selectedModel: model }),
-      });
-
-      if (!res.ok) throw new Error('Failed to update model');
-
-      _invalidateCache();
-      await fetchCredits();
-
-      // Notify all components using this hook to refetch
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('ai-credits-changed'));
-      }
-    } catch (error) {
-      console.error('Error updating selected model:', error);
-    }
-  }, [fetchCredits]);
-
   const consumeCredits = useCallback(async (
     credits: number,
-    model: ModelId,
+    model: string,
     inputTokens: number,
     outputTokens: number,
     projectId?: string,
@@ -206,6 +192,8 @@ export function useAICredits() {
 
   useEffect(() => {
     fetchCredits();
+    window.addEventListener('ai-credits-changed', fetchCredits);
+    return () => window.removeEventListener('ai-credits-changed', fetchCredits);
   }, [fetchCredits]);
 
   const remainingCredits = credits?.remaining ?? 0;
@@ -220,10 +208,9 @@ export function useAICredits() {
     // Individual properties for easier access
     remainingCredits,
     totalCredits,
-    selectedModel: resolveSelectedModel(credits?.selectedModel),
+    ownKey: credits?.ownKey ?? false,
     isLow,
     isDepleted,
-    setSelectedModel: updateSelectedModel,
     // New credit system functions
     consumeCredits,
     fetchLedger,

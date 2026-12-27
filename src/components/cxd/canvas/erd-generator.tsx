@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { X, FileText, Download, RefreshCw, Plus, StickyNote, FileUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCXDStore } from "@/store/cxd-store";
-import { useAICredits } from "@/hooks/use-ai-credits";
 import { getFullProjectContext } from "@/utils/ai-context-aggregator";
 import {
   getERDPrompt,
@@ -16,7 +15,6 @@ import {
 import { formatERDMarkdown } from "@/lib/ai/erd-formatter";
 import { exportToMarkdown, exportToPDF, exportToDOCX } from "@/lib/document-export";
 import { ERDMarkdown } from "./erd-markdown";
-import type { AIProviderKey } from "@/types/ai-types";
 
 const PROGRESS_STAGES = [
   { at: 0, label: "Collecting project context..." },
@@ -64,14 +62,12 @@ interface ERDGeneratorProps {
   projectId: string;
   isOpen: boolean;
   onClose: () => void;
-  provider?: AIProviderKey;
 }
 
 export function ERDGenerator({
   projectId,
   isOpen,
   onClose,
-  provider: providerProp,
 }: ERDGeneratorProps) {
   const [content, setContent] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -96,10 +92,6 @@ export function ERDGenerator({
   }, []);
 
   useEffect(() => { setMounted(true); }, []);
-
-  // Use the globally selected model from the credit meter, falling back to prop/default
-  const { selectedModel } = useAICredits();
-  const provider = providerProp || selectedModel || "gemini";
 
   const projects = useCXDStore((s) => s.projects);
   const addCanvasElement = useCXDStore((s) => s.addCanvasElement);
@@ -153,7 +145,6 @@ export function ERDGenerator({
         body: JSON.stringify({
           faceKey: "general",
           projectContext: fullContext,
-          provider,
           analysisType: "erd",
           erdPrompt,
         }),
@@ -229,7 +220,7 @@ export function ERDGenerator({
       progressRef.current = null;
       setIsGenerating(false);
     }
-  }, [project, provider, projectId, audience, detail, sectionIds, tone]);
+  }, [project, projectId, audience, detail, sectionIds, tone]);
 
   const handleExport = useCallback(
     async (format: "md" | "pdf" | "docx") => {

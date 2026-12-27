@@ -10,9 +10,31 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.7.0',
+    date: 'December 27, 2026',
+    isLatest: true,
+    changes: [
+      {
+        category: 'improvement',
+        description: 'Cyberdelic Assistant now runs on Claude for everyone, on every plan. There is no model to choose any more, and a chat message uses 1 credit',
+      },
+      {
+        category: 'feature',
+        description: 'Use your own Claude key: add it in Settings, under AI, and the assistant runs on your Anthropic account without using credits (Pro and Lifetime)',
+      },
+      {
+        category: 'improvement',
+        description: 'When the assistant can\'t answer, it says why and what to do about it, and gives the credits back',
+      },
+      {
+        category: 'improvement',
+        description: 'Canvas changes have their own per-minute limit, twice as high as before',
+      },
+    ],
+  },
+  {
     version: '1.6.0',
     date: 'November 1, 2026',
-    isLatest: true,
     changes: [
       {
         category: 'feature',

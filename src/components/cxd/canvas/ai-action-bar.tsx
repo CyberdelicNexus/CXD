@@ -18,8 +18,6 @@ export interface AIActionBarProps {
   sourceInsightId?: string;
   /** Full assistant message text — enables the "Draft diagram" action */
   messageContent?: string;
-  /** AI provider/model key forwarded to element generation */
-  provider?: string;
   onTasksAdded?: () => void;
   onNoteCreated?: () => void;
   onElementsPlaced?: (count: number) => void;
@@ -38,7 +36,6 @@ export function AIActionBar({
   chatMessageId,
   sourceInsightId,
   messageContent,
-  provider,
   onTasksAdded,
   onNoteCreated,
   onElementsPlaced,
@@ -105,7 +102,7 @@ export function AIActionBar({
     try {
       const result = await generateElementsFromPrompt(
         `Turn the following AI chat answer into a diagram on the canvas. Pick the form its content calls for (flow, loop, spine, mind map, table, quadrants or frames) and keep its specifics:\n\n${messageContent}`,
-        { provider, sourceFaces }
+        { sourceFaces }
       );
 
       if (result.success) {

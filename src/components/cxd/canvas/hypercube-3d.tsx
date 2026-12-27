@@ -66,7 +66,6 @@ import { nextStep } from "@/lib/map-next-step";
 import { createTasksFromAI } from "@/lib/ai/task-creation-service";
 import type { AssistantFocus } from "@/lib/ai/assistant-focus";
 import { creditCostFor } from "@/lib/ai-credit-config";
-import { useAICredits } from "@/hooks/use-ai-credits";
 import { useCollaborationContext } from "@/contexts/collaboration-context";
 import { StageScrubber } from "./stage-scrubber";
 import { StageCard } from "./stage-card";
@@ -934,7 +933,6 @@ export function Hypercube3D({
   }, [focusFaceId, focusStageId, focusStageName]);
 
   // Insight buttons: a proposal from the assistant, or a task in Plan.
-  const { selectedModel } = useAICredits();
   const { syncAddElement } = useCollaborationContext();
   const [changeRequest, setChangeRequest] = useState<AssistantChangeRequest | undefined>();
   const handleFixInsight = useCallback((diagnostic: EnrichedDiagnostic) => {
@@ -1557,10 +1555,15 @@ export function Hypercube3D({
 
   const cubePosition = useMemo(() => {
     // Beside the chat: as large as the space between the rail and the chat allows.
-    if (isWorking) return layout.roomy ? layout.cube : { scale: 0.4, x: "calc(100% - 180px)", y: "140px" };
+    if (isWorking) {
+      if (!layout.roomy) return { scale: 0.4, x: "calc(100% - 180px)", y: "140px" };
+      // At its resting tilt the cube is wider corner to corner than a face seen straight on.
+      const faceOn = focusedFaceIndex !== null || firstLit !== null;
+      return faceOn ? layout.cube : { ...layout.cube, scale: Math.round(layout.cube.scale * 72) / 100 };
+    }
     const scale = interactionMode === "explore" ? 0.85 * exploreZoom : defaultCubeScale(sceneSize.height);
     return { scale, x: "50%", y: "50%" };
-  }, [isWorking, layout, interactionMode, exploreZoom, sceneSize.height]);
+  }, [isWorking, layout, focusedFaceIndex, firstLit, interactionMode, exploreZoom, sceneSize.height]);
 
   // One suggestion for where to start, shown while nothing is open.
   const projectId = project?.id;
@@ -1718,7 +1721,7 @@ export function Hypercube3D({
         onGenerateQuestions={handleGenerateQuestions}
         onGeneratedQuestionClick={handleGeneratedQuestionClick}
         onFix={handleFixInsight}
-        fixCost={creditCostFor("canvasOperations", String(selectedModel || "gemini"))}
+        fixCost={creditCostFor("canvasOperations")}
         onAddTask={handleAddInsightTask}
         taskedInsightIds={taskedInsightIds}
         isOpen={isPanelOpen && hasSelection}

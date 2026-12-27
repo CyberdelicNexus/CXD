@@ -9,10 +9,9 @@
  * This is a MEASUREMENT tool, not a test: it makes live API calls and costs
  * credits. Run it deliberately when changing a prompt guide or the sanitizer.
  *
- *   npx tsx src/lib/ai/__evals__/canvas-eval.ts                  # claude, full corpus
- *   npx tsx src/lib/ai/__evals__/canvas-eval.ts gemini           # another provider
- *   npx tsx src/lib/ai/__evals__/canvas-eval.ts claude group     # only matching cases
- *   npx tsx src/lib/ai/__evals__/canvas-eval.ts claude "" 3      # N repeats per case
+ *   npx tsx src/lib/ai/__evals__/canvas-eval.ts              # full corpus
+ *   npx tsx src/lib/ai/__evals__/canvas-eval.ts group        # only matching cases
+ *   npx tsx src/lib/ai/__evals__/canvas-eval.ts "" 3         # N repeats per case
  *
  * Interpreting output: `error` violations are broken canvases (overlaps,
  * escaped containers, dangling refs) and should be zero. `warn` violations are
@@ -121,12 +120,11 @@ async function main() {
     if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
   }
 
-  const provider = (process.argv[2] || "claude") as "claude" | "gemini" | "kimi";
-  const filter = (process.argv[3] || "").trim();
-  const repeats = Number(process.argv[4] || 1);
+  const filter = (process.argv[2] || "").trim();
+  const repeats = Number(process.argv[3] || 1);
 
   const { generateObject } = await import("ai");
-  const { getModelInstance, getModelConfig, structuredCanvasSettings } = await import("../provider-registry");
+  const { assistantModel, CANVAS_BUILD_OPTIONS } = await import("../provider-registry");
   const { canvasOperationsSchema, sanitizeCanvasOperations, CANVAS_OPERATIONS_GUIDE } = await import("../canvas-operations");
   const { translateForApply } = await import("../canvas-operations-executor");
   const { checkLayout, tallyByRule } = await import("@/lib/canvas-layout-rules");
@@ -154,9 +152,8 @@ async function main() {
   console.log("fixture canvas is rubric-clean\n");
 
   const cases = CORPUS.filter((c) => !filter || c.name.includes(filter) || c.instruction.includes(filter));
-  const modelConfig = getModelConfig(provider, "analysis");
-  const model = getModelInstance(provider, "analysis");
-  console.log(`provider=${provider} model=${modelConfig.modelId} cases=${cases.length} repeats=${repeats}\n`);
+  const { model, modelId, maxTokens } = assistantModel("design");
+  console.log(`model=${modelId} cases=${cases.length} repeats=${repeats}\n`);
 
   const systemPrompt = "You are the CXD canvas assistant.\n" + CANVAS_OPERATIONS_GUIDE;
   const totals = new Map<string, number>();
@@ -175,8 +172,8 @@ async function main() {
         const result = await generateObject({
           model, system: systemPrompt, prompt: userPrompt,
           schema: canvasOperationsSchema,
-          ...structuredCanvasSettings(provider, modelConfig.maxTokens),
-          ...(modelConfig.isReasoning ? {} : { temperature: 0.3 }),
+          maxOutputTokens: maxTokens,
+          providerOptions: CANVAS_BUILD_OPTIONS,
         });
         proposal = sanitizeCanvasOperations(result.object, inventory);
       } catch (e) {

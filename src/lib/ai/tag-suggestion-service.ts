@@ -43,9 +43,7 @@ function elementPreview(el: CanvasElement | undefined): string {
  * Request tag suggestions for the current project's untagged elements.
  * Does not modify the canvas — returns proposals for review.
  */
-export async function requestTagSuggestions(
-  provider?: string
-): Promise<SuggestTagsResult> {
+export async function requestTagSuggestions(): Promise<SuggestTagsResult> {
   try {
     const store = useCXDStore.getState();
     const project = store.getCurrentProject();
@@ -68,7 +66,7 @@ export async function requestTagSuggestions(
     const response = await fetch('/api/ai/suggest-tags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items, provider }),
+      body: JSON.stringify({ items }),
     });
 
     const data = await response.json().catch(() => ({}));

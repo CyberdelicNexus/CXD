@@ -353,7 +353,7 @@ export function CXDWizard() {
           const res = await fetch('/api/ai/suggest-template', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ summary: framingSummaryPrompt(project), provider: 'gemini' }),
+            body: JSON.stringify({ summary: framingSummaryPrompt(project) }),
           });
           if (res.ok) {
             const data = await res.json();

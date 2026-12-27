@@ -26,7 +26,6 @@ export async function generatePitch(
   project: CXDProject,
   options: PitchBuilderOptions,
   prompt: string,
-  providerOrModel?: string,
 ): Promise<PitchGenerationResult> {
   try {
     const summary = buildPitchProjectSummary(project);
@@ -38,7 +37,6 @@ export async function generatePitch(
         summary,
         options,
         prompt,
-        provider: providerOrModel,
       }),
     });
 

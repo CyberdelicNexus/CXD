@@ -23,11 +23,9 @@ import { CanvasOperationsPreview } from "./canvas-operations-preview";
 import type { PendingPreview } from "@/lib/map-preview";
 import { useCXDStore } from "@/store/cxd-store";
 import { getElementTitle } from "@/utils/ai-context-aggregator";
-import { useAICredits } from "@/hooks/use-ai-credits";
 import { AIChatHistory } from "./ai-chat-history";
 import { StreamingMarkdown } from "./ai-chat-markdown";
-import type { AIProviderKey } from "@/types/ai-types";
-import type { ModelId } from "@/lib/ai-credit-config";
+import { DESIGN_MODEL_ID } from "@/lib/ai/assistant-models";
 import { formatCompletion, clampToUnit } from "@/lib/display-utils";
 import { classifyResponse } from "@/lib/ai/ai-response-classifier";
 import { AIActionBar } from "./ai-action-bar";
@@ -203,7 +201,6 @@ interface AIChatPanelProps {
     userQuestion?: string; // If present, use only this question instead of full diagnostic
   };
   onInsightConsumed?: () => void;
-  provider?: AIProviderKey | ModelId;
   sizeVariant?: "default" | "assistant";
   /** Fill the space it is given instead of sizing itself to the window. */
   docked?: boolean;
@@ -238,7 +235,6 @@ export function AIChatPanel({
   onGenerateERD,
   insightContext,
   onInsightConsumed,
-  provider: providerProp,
   sizeVariant = "default",
   docked = false,
   onPreviewProposal,
@@ -298,10 +294,6 @@ export function AIChatPanel({
     });
   }, [faceKey]);
 
-  // Use the globally selected model from the credit meter, falling back to prop/default
-  const { selectedModel } = useAICredits();
-  const provider = providerProp || selectedModel || "gemini";
-
   // Selection titles for the chat persona. Read through getState() rather than
   // subscribing: getCurrentProject() mutates in place, so a [project] dep here
   // would loop (see the inbox-items note in MEMORY.md).
@@ -333,7 +325,7 @@ export function AIChatPanel({
     starMessage,
     newSession,
     isLoadingHistory,
-  } = useAIChat({ faceKey, projectId, provider, enabled: true, faceLabel: faceName, faceHue: accentHue, extraContext });
+  } = useAIChat({ faceKey, projectId, enabled: true, faceLabel: faceName, faceHue: accentHue, extraContext });
 
   // Elements named with "@" in the message being written, and earlier in this
   // conversation: a follow-up like "make it shorter" still means that card.
@@ -365,7 +357,6 @@ export function AIChatPanel({
   }, [projectId]);
 
   const ops = useCanvasOperations({
-    provider: typeof provider === "string" ? provider : undefined,
     selectedElementIds: canvasOps?.selectedElementIds ?? [],
     styleNote: prefs.style,
     projectId,
@@ -393,8 +384,8 @@ export function AIChatPanel({
   }, [assistantWorking]);
 
   // What a canvas change costs with the model in use, shown before the click.
-  const drawCost = useMemo(() => creditCostFor("canvasOperations", String(provider)), [provider]);
-  const chatCost = useMemo(() => creditCostFor("chat", String(provider)), [provider]);
+  const drawCost = creditCostFor("canvasOperations");
+  const chatCost = creditCostFor("chat");
 
   /** Below this, a form picked without asking is left to the drawing model instead. */
   const AUTO_PICK_CONFIDENCE = 0.6;
@@ -521,7 +512,7 @@ export function AIChatPanel({
       if (ids.length === 0) return;
       // Which refinement people reach for says what the first draft got wrong.
       void logAssistantEvent({
-        entryId: entry.id, event: "refined", reason: label, projectId, model: String(provider), instruction: entry.instruction,
+        entryId: entry.id, event: "refined", reason: label, projectId, model: DESIGN_MODEL_ID, instruction: entry.instruction,
         payload: { form: entry.form ?? null },
       });
       ops.markSuperseded(entry.id);
@@ -562,7 +553,7 @@ export function AIChatPanel({
     const layout = useCXDStore.getState().getCurrentProject()?.canvasLayout;
     const elements = (layout?.elements || []).filter((el) => ids.has(el.id));
     const result = await sendAssistantEvent({
-      entryId: entry.id, event: "rated", rating, reason, projectId, model: String(provider), instruction: entry.instruction,
+      entryId: entry.id, event: "rated", rating, reason, projectId, model: DESIGN_MODEL_ID, instruction: entry.instruction,
       payload: {
         form: entry.form ?? null,
         built: entry.builtIds?.length ?? 0,
@@ -578,7 +569,7 @@ export function AIChatPanel({
       }).catch(() => {});
     }
     return { credited: result.credited };
-  }, [provider, projectId, stillThere]);
+  }, [projectId, stillThere]);
 
   /** Start a quick action from the new-chat menu. */
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1051,7 +1042,6 @@ export function AIChatPanel({
                               sourceFaces={actionableContent.sourceFaces}
                               chatMessageId={msg.id}
                               messageContent={msg.content.trim().length > 120 ? msg.content : undefined}
-                              provider={typeof provider === 'string' ? provider : undefined}
                               onElementsPlaced={(count) => {
                                 console.log(`[AIChatPanel] ${count} AI-drafted elements placed on canvas`);
                               }}

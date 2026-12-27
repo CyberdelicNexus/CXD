@@ -300,7 +300,7 @@ export function HexagonView() {
     const elementCenterX = element.x + (element.width || 200) / 2;
     const elementCenterY = element.y + (element.height || 100) / 2;
     const viewportCenterX = window.innerWidth / 2;
-    const viewportCenterY = (window.innerHeight - 64) / 2;
+    const viewportCenterY = (window.innerHeight - 80) / 2;
 
     const targetPosition = {
       x: viewportCenterX - elementCenterX * canvasZoom,
@@ -858,7 +858,7 @@ export function HexagonView() {
   // 3D Cube View - new implementation
   if (USE_3D_CUBE) {
     return (
-      <div className="fixed inset-0 top-16 overflow-hidden">
+      <div className="fixed inset-0 top-20 overflow-hidden">
         {/* 3D Hypercube - handles its own zoom and drag internally */}
         {/* Note: Hypercube3D has its own ShimmerGrid background inside */}
         <Hypercube3D
@@ -873,14 +873,14 @@ export function HexagonView() {
         {/* Scrim overlay when panel is open */}
         {isPanelOpen && (
           <div
-            className="fixed inset-0 top-16 bg-black/20 z-30 pointer-events-none"
+            className="fixed inset-0 top-20 bg-black/20 z-30 pointer-events-none"
             aria-hidden="true"
           />
         )}
 
         {/* Right side: Details Panel */}
         <div
-          className={`fixed top-16 right-0 h-[calc(100vh-4rem)] w-[max(420px,calc(clamp(360px,32vw,480px)+32px))] max-w-full backdrop-blur-xl border-l border-border shadow-2xl z-40 transition-transform duration-200 ease-out ${
+          className={`fixed top-20 right-0 h-[calc(100vh-5rem)] w-[max(420px,calc(clamp(360px,32vw,480px)+32px))] max-w-full backdrop-blur-xl border-l border-border shadow-2xl z-40 transition-transform duration-200 ease-out ${
             isPanelOpen ? "translate-x-0" : "translate-x-full"
           }`}
           style={{ backgroundColor: panelBgColor }}
@@ -913,7 +913,7 @@ export function HexagonView() {
 
   // Original 2D Hexagon View (fallback)
   return (
-    <div className="fixed inset-0 top-16 overflow-hidden" style={{ background: canvasBackground }}>
+    <div className="fixed inset-0 top-20 overflow-hidden" style={{ background: canvasBackground }}>
       {/* Shimmer grid background - behind everything */}
       <ShimmerGrid className="!fixed inset-0 !z-0" />
       {/* Hexagon canvas area - fixed, never shifts */}
@@ -1403,13 +1403,13 @@ export function HexagonView() {
       {/* Scrim overlay when panel is open */}
       {isPanelOpen && (
         <div
-          className="fixed inset-0 top-16 bg-black/20 z-30 pointer-events-none"
+          className="fixed inset-0 top-20 bg-black/20 z-30 pointer-events-none"
           aria-hidden="true"
         />
       )}
       {/* Right side: Details Panel - fixed overlay, no layout shift */}
       <div
-        className={`fixed top-16 right-0 h-[calc(100vh-4rem)] w-[420px] min-w-[360px] max-w-[480px] backdrop-blur-xl border-l border-border shadow-2xl z-40 transition-transform duration-200 ease-out ${
+        className={`fixed top-20 right-0 h-[calc(100vh-5rem)] w-[420px] min-w-[360px] max-w-[480px] backdrop-blur-xl border-l border-border shadow-2xl z-40 transition-transform duration-200 ease-out ${
           isPanelOpen ? "translate-x-0" : "translate-x-full"
         }`}
         style={{ backgroundColor: panelBgColor }}

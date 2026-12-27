@@ -34,7 +34,6 @@ export interface EdgeInsightParams {
   shared: CanvasElement[];
   hypothesis?: string;
   mode: EdgeInsightMode;
-  provider?: string;
 }
 
 /**
@@ -43,7 +42,7 @@ export interface EdgeInsightParams {
  * generation, and sanitization.
  */
 export async function requestEdgeInsight(params: EdgeInsightParams): Promise<EdgeInsightResult> {
-  const { faceA, faceB, aCount, bCount, shared, hypothesis, mode, provider } = params;
+  const { faceA, faceB, aCount, bCount, shared, hypothesis, mode } = params;
   try {
     const elements = shared
       .map((el) => ({ text: extractElementText(el) }))
@@ -67,7 +66,6 @@ export async function requestEdgeInsight(params: EdgeInsightParams): Promise<Edg
         elements,
         hypothesis: hypothesis ? hypothesis.slice(0, MAX_HYPOTHESIS_LEN) : undefined,
         mode,
-        provider,
       }),
     });
 

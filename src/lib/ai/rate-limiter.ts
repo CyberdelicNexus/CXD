@@ -13,7 +13,9 @@
 import { Ratelimit } from '@upstash/ratelimit';
 import { getRedis } from '@/lib/redis';
 
-type EndpointType = 'chat' | 'analysis';
+/** Canvas changes have their own allowance, so tag suggestions and insights
+ *  can't use it up in the middle of a working session. */
+export type AIBucket = 'chat' | 'analysis' | 'changes';
 
 const WINDOW_MS = 60_000;
 
@@ -27,6 +29,7 @@ function intFromEnv(name: string, fallback: number): number {
 interface TierLimits {
   chat: number;
   analysis: number;
+  changes: number;
 }
 
 function tierLimits(planId: string): TierLimits {
@@ -35,22 +38,26 @@ function tierLimits(planId: string): TierLimits {
       return {
         chat:     intFromEnv('AI_RATE_CHAT_PRO',     30),
         analysis: intFromEnv('AI_RATE_ANALYSIS_PRO',  5),
+        changes:  intFromEnv('AI_RATE_CHANGES_PRO', 10),
       };
     case 'lifetime':
       return {
         chat:     intFromEnv('AI_RATE_CHAT_LIFETIME',     60),
         analysis: intFromEnv('AI_RATE_ANALYSIS_LIFETIME', 10),
+        changes:  intFromEnv('AI_RATE_CHANGES_LIFETIME', 15),
       };
     case 'beta_tester':
       return {
         chat:     intFromEnv('AI_RATE_CHAT_BETA',     30),
         analysis: intFromEnv('AI_RATE_ANALYSIS_BETA',  5),
+        changes:  intFromEnv('AI_RATE_CHANGES_BETA', 10),
       };
     case 'free':
     default:
       return {
         chat:     intFromEnv('AI_RATE_CHAT_FREE',     5),
         analysis: intFromEnv('AI_RATE_ANALYSIS_FREE', 1),
+        changes:  intFromEnv('AI_RATE_CHANGES_FREE', 2),
       };
   }
 }
@@ -61,7 +68,7 @@ function tierLimits(planId: string): TierLimits {
 // ---------------------------------------------------------------------------
 const limiterCache = new Map<string, Ratelimit>();
 
-function getLimiter(maxRequests: number, endpoint: EndpointType): Ratelimit | null {
+function getLimiter(maxRequests: number, endpoint: AIBucket): Ratelimit | null {
   const redis = getRedis();
   if (!redis) return null;
   const key = `${endpoint}:${maxRequests}`;
@@ -85,7 +92,7 @@ const inMemoryLog = new Map<string, number[]>();
 
 function inMemoryCheck(
   userId: string,
-  endpoint: EndpointType,
+  endpoint: AIBucket,
   maxRequests: number,
 ): { allowed: true } | { allowed: false; retryAfterMs: number } {
   const key = `${userId}:${endpoint}`;
@@ -100,7 +107,7 @@ function inMemoryCheck(
   return { allowed: true };
 }
 
-function inMemoryRecord(userId: string, endpoint: EndpointType): void {
+function inMemoryRecord(userId: string, endpoint: AIBucket): void {
   const key = `${userId}:${endpoint}`;
   const now = Date.now();
   const timestamps = (inMemoryLog.get(key) || []).filter(
@@ -137,7 +144,7 @@ if (typeof setInterval !== 'undefined') {
  */
 export async function checkRateLimit(
   userId: string,
-  endpoint: EndpointType,
+  endpoint: AIBucket,
   planId: string = 'free',
 ): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }> {
   const maxRequests = tierLimits(planId)[endpoint];
@@ -165,7 +172,7 @@ export async function checkRateLimit(
  * No-op when running with Upstash (the limit() call already counts the
  * request atomically). Kept for in-memory mode and call-site compatibility.
  */
-export function recordRequest(userId: string, endpoint: EndpointType): void {
+export function recordRequest(userId: string, endpoint: AIBucket): void {
   if (getRedis()) return; // Upstash counts on .limit() — nothing to do.
   inMemoryRecord(userId, endpoint);
 }

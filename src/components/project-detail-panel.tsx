@@ -251,7 +251,7 @@ export function ProjectDetailPanel({
       const res = await fetch("/api/ai/experience-insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ input: inputPayload, provider: "gemini" }),
+        body: JSON.stringify({ input: inputPayload }),
       });
       const data = await res.json();
       if (!res.ok) {

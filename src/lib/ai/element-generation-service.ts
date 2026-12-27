@@ -14,7 +14,6 @@ import { layoutDraftElements, findClearGroupOrigin, connectorsThroughNodes, type
 import { FACE_DISPLAY_NAMES } from '@/lib/display-utils';
 
 export interface ElementGenerationOptions {
-  provider?: string;
   /** Face keys (e.g. 'sensoryDomains') to tag generated elements with */
   sourceFaces?: string[];
 }
@@ -51,7 +50,6 @@ export async function generateElementsFromPrompt(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         prompt,
-        provider: options.provider,
       }),
     });
 

@@ -36,7 +36,6 @@ export interface ExperienceQuestionsResult {
 
 export interface ExperienceQuestionsParams {
   project: CXDProject;
-  provider?: string;
 }
 
 function densityFor(count: number): FaceDensity {
@@ -114,14 +113,14 @@ export function buildExperienceSummary(project: CXDProject): ExperienceSummaryIn
 export async function requestExperienceQuestions(
   params: ExperienceQuestionsParams,
 ): Promise<ExperienceQuestionsResult> {
-  const { project, provider } = params;
+  const { project } = params;
   try {
     const summary = buildExperienceSummary(project);
 
     const response = await fetch('/api/ai/experience-questions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...summary, provider }),
+      body: JSON.stringify(summary),
     });
 
     const data = await response.json().catch(() => ({}));

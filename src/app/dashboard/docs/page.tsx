@@ -1127,10 +1127,10 @@ const docSections: DocSection[] = [
         </div>
 
         <div>
-          <h2 className="text-2xl font-semibold mb-3 text-white">Choosing a Model</h2>
+          <h2 className="text-2xl font-semibold mb-3 text-white">AI Credits and Your Own Key</h2>
           <p className="text-white/60 leading-relaxed">
-            Pick the active model from the credit meter in the navbar, or under <strong className="text-white">Settings → AI</strong>.
-            Free uses Gemini Flash. Pro and Lifetime add premium Claude and Gemini models.
+            The assistant runs on Claude. A message uses 1 credit and a canvas change uses 8; the credit menu in the navbar shows what you have left.
+            On Pro and Lifetime you can add your own Claude key under <strong className="text-white">Settings → AI</strong>. The assistant then runs on your Anthropic account and uses no credits.
           </p>
         </div>
 

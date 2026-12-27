@@ -3,12 +3,12 @@
 // guardrails (critical-surface → human-only, known-noise → auto-snooze eligible).
 //
 // Uses the same Vercel AI SDK + Anthropic path as the rest of the app
-// (getModelInstance('claude','analysis')). Output is schema-validated so the model
+// (assistantModel('design')). Output is schema-validated so the model
 // must return well-formed JSON.
 
 import { generateObject } from 'ai';
 import { z } from 'zod';
-import { getModelInstance } from '@/lib/ai/provider-registry';
+import { assistantModel } from '@/lib/ai/provider-registry';
 import type { SentryIssue } from './sentry-api';
 import { CRITICAL_SURFACES, KNOWN_NOISE, matchGroups } from './config';
 
@@ -54,7 +54,7 @@ export async function triageIssue(issue: SentryIssue): Promise<TriageResult> {
   let ai: z.infer<typeof AiTriageSchema>;
   try {
     const { object } = await generateObject({
-      model: getModelInstance('claude', 'analysis'),
+      model: assistantModel('design').model,
       schema: AiTriageSchema,
       system:
         'You triage production errors for a Next.js app (CXD Canvas). Decide how urgent a fix is. ' +

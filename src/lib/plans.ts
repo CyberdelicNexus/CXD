@@ -52,7 +52,7 @@ export const PLANS = {
     features: [
       'Unlimited Canvases & unlimited objects',
       'Full template and framework catalog + AI Composer',
-      'Premium AI Models (Claude Sonnet, Gemini Pro, Kimi)',
+      'Cyberdelic Assistant on Claude, or on your own key',
       '500 AI Credits/month',
       'Calendar sync (Google, Apple, Outlook)',
       'Master Plan dashboard',

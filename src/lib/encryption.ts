@@ -110,56 +110,6 @@ export function decryptAPIKey(encryptedData: string): string {
 }
 
 /**
- * Validate an API key format before encryption
- *
- * @param provider - AI provider name
- * @param apiKey - The API key to validate
- * @returns true if valid, throws error if invalid
- */
-export function validateAPIKeyFormat(provider: string, apiKey: string): boolean {
-  const patterns: Record<string, RegExp> = {
-    anthropic: /^sk-ant-api03-[A-Za-z0-9_-]{95}$/,
-    google: /^AIza[A-Za-z0-9_-]{35}$/,
-    moonshot: /^sk-[A-Za-z0-9]{32,}$/,
-  };
-
-  const pattern = patterns[provider];
-
-  if (!pattern) {
-    throw new Error(`Unknown provider: ${provider}`);
-  }
-
-  if (!pattern.test(apiKey)) {
-    throw new Error(`Invalid API key format for ${provider}`);
-  }
-
-  return true;
-}
-
-/**
- * Mask an API key for display (show only first/last few characters)
- *
- * @param apiKey - The API key to mask
- * @param visibleStart - Number of characters to show at start
- * @param visibleEnd - Number of characters to show at end
- * @returns Masked key like "sk-ant-api03-...xyz123"
- */
-export function maskAPIKey(
-  apiKey: string,
-  visibleStart: number = 12,
-  visibleEnd: number = 4
-): string {
-  if (apiKey.length <= visibleStart + visibleEnd) {
-    return apiKey;
-  }
-
-  const start = apiKey.substring(0, visibleStart);
-  const end = apiKey.substring(apiKey.length - visibleEnd);
-
-  return `${start}...${end}`;
-}
-
-/**
  * Generate a random encryption key (for initial setup)
  * Run this once and store the result in ENCRYPTION_KEY env var
  *

@@ -21,7 +21,7 @@ interface UpgradeModalProps {
 
 const PRO_FEATURES = [
   'Unlimited Canvases',
-  'Premium AI Models (Claude Sonnet, Gemini Pro, Kimi)',
+  'Cyberdelic Assistant on Claude, or on your own key',
   '500 AI Credits/month',
   'Plan View with Kanban Boards',
   'Smart Templates Library',
@@ -73,13 +73,12 @@ export function UpgradeModal({ isOpen, onClose, feature, onUpgrade }: UpgradeMod
           : 'Start Pro Trial',
       },
       'premium-ai': {
-        title: 'Premium AI Models',
-        description: 'Get faster, more accurate responses with Claude Sonnet 5.5 and Gemini 2.5 Pro.',
+        title: 'More from the assistant',
+        description: '500 AI credits a month, or run the assistant on your own Claude key.',
         benefits: [
-          'Faster response times',
-          'Higher quality insights',
-          'Advanced reasoning',
-          'Multiple model options',
+          '500 AI credits a month',
+          'More canvas changes per minute',
+          'Use your own Claude key',
         ],
         cta: 'Upgrade to Pro',
       },
@@ -299,8 +298,8 @@ export function UpgradeModal({ isOpen, onClose, feature, onUpgrade }: UpgradeMod
                 What happens to my Lifetime API usage?
               </summary>
               <p className="mt-2 text-sm text-muted-foreground pl-4">
-                Lifetime members can bring their own API keys (Anthropic, Google, Moonshot) and use any model without consuming platform credits.
-                This gives you full control and unlimited usage with your preferred models.
+                Pro and Lifetime members can add their own Claude key in Settings, under AI. The assistant then runs on their Anthropic
+                account and uses no CXD credits.
               </p>
             </details>
 

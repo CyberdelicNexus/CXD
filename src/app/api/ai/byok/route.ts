@@ -1,263 +1,123 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/supabase/server';
-import { encryptAPIKey, decryptAPIKey, validateAPIKeyFormat, maskAPIKey } from '@/lib/encryption';
+import { encryptAPIKey } from '@/lib/encryption';
 import { canBringOwnKeys } from '@/lib/ai-credit-config';
-import { getPlan } from '@/lib/plans';
 
-type Provider = 'anthropic' | 'google' | 'moonshot';
+export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/ai/byok
- * Retrieve user's API keys (masked for security)
+ * The services a user can bring a key for, and how to ask each one whether a
+ * key works without spending anything on it.
  */
+const PROVIDERS = {
+  anthropic: {
+    name: 'Anthropic',
+    check: (key: string) => fetch('https://api.anthropic.com/v1/models?limit=1', {
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
+    }),
+  },
+} as const;
+type Provider = keyof typeof PROVIDERS;
+const isProvider = (value: unknown): value is Provider => typeof value === 'string' && Object.hasOwn(PROVIDERS, value);
+
+const reply = (status: number, error: string) => NextResponse.json({ error }, { status });
+
+async function signedIn() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return null;
+  const { data: subscription } = await supabase
+    .from('subscriptions').select('plan_id').eq('user_id', user.id).single();
+  return { supabase, userId: user.id, allowed: canBringOwnKeys(subscription?.plan_id || 'free') };
+}
+
+/** GET: which keys are saved. Never returns a key, encrypted or not. */
 export async function GET() {
-  try {
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+  const session = await signedIn();
+  if (!session) return reply(401, 'Unauthorized');
+  if (!session.allowed) return NextResponse.json({ allowed: false, keys: [] });
 
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    // Check if user has BYOK capability
-    const { data: subscription } = await supabase
-      .from('subscriptions')
-      .select('plan_id')
-      .eq('user_id', user.id)
-      .single();
-
-    const plan = getPlan(subscription?.plan_id || 'free');
-    const hasBYOK = canBringOwnKeys(subscription?.plan_id || 'free');
-
-    if (!hasBYOK) {
-      return NextResponse.json(
-        { error: 'BYOK is only available for Lifetime users' },
-        { status: 403 }
-      );
-    }
-
-    // Fetch user's API keys
-    const { data: keys, error } = await supabase
-      .from('user_api_keys')
-      .select('id, provider, key_name, is_active, last_used_at, created_at')
-      .eq('user_id', user.id);
-
-    if (error) {
-      console.error('[BYOK GET Error]', error);
-      return NextResponse.json(
-        { error: 'Failed to fetch API keys' },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({
-      keys: keys || [],
-    });
-  } catch (error) {
-    console.error('[BYOK GET Error]', error);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+  const { data, error } = await session.supabase
+    .from('user_api_keys').select('provider, is_active, updated_at').eq('user_id', session.userId);
+  if (error) {
+    console.error('[own keys] list failed', error);
+    return reply(500, 'Your saved keys could not be loaded.');
   }
+  return NextResponse.json({ allowed: true, keys: data ?? [] });
 }
 
-/**
- * POST /api/ai/byok
- * Add or update an API key for a provider
- */
+/** POST { provider, apiKey }: check a key with its service, then save it encrypted. */
 export async function POST(request: Request) {
-  try {
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+  const session = await signedIn();
+  if (!session) return reply(401, 'Unauthorized');
+  if (!session.allowed) return reply(403, 'Using your own key is part of the Pro and Lifetime plans.');
 
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    // Check if user has BYOK capability
-    const { data: subscription } = await supabase
-      .from('subscriptions')
-      .select('plan_id')
-      .eq('user_id', user.id)
-      .single();
-
-    const hasBYOK = canBringOwnKeys(subscription?.plan_id || 'free');
-
-    if (!hasBYOK) {
-      return NextResponse.json(
-        { error: 'BYOK is only available for Lifetime users' },
-        { status: 403 }
-      );
-    }
-
-    const body = await request.json();
-    const { provider, apiKey, keyName } = body as {
-      provider: Provider;
-      apiKey: string;
-      keyName?: string;
-    };
-
-    // Validate inputs
-    if (!provider || !apiKey) {
-      return NextResponse.json(
-        { error: 'Missing required fields: provider, apiKey' },
-        { status: 400 }
-      );
-    }
-
-    if (!['anthropic', 'google', 'moonshot'].includes(provider)) {
-      return NextResponse.json(
-        { error: 'Invalid provider' },
-        { status: 400 }
-      );
-    }
-
-    // Validate API key format
-    try {
-      validateAPIKeyFormat(provider, apiKey);
-    } catch (error: any) {
-      return NextResponse.json(
-        { error: error.message || 'Invalid API key format' },
-        { status: 400 }
-      );
-    }
-
-    // Encrypt the API key
-    let encryptedKey: string;
-    try {
-      encryptedKey = encryptAPIKey(apiKey);
-    } catch (error) {
-      console.error('[Encryption Error]', error);
-      return NextResponse.json(
-        { error: 'Failed to encrypt API key' },
-        { status: 500 }
-      );
-    }
-
-    // Upsert the key (replace if exists)
-    const { data, error } = await supabase
-      .from('user_api_keys')
-      .upsert(
-        {
-          user_id: user.id,
-          provider,
-          encrypted_key: encryptedKey,
-          key_name: keyName || `${provider} API Key`,
-          is_active: true,
-        },
-        {
-          onConflict: 'user_id,provider',
-        }
-      )
-      .select()
-      .single();
-
-    if (error) {
-      console.error('[BYOK POST Error]', error);
-      return NextResponse.json(
-        { error: 'Failed to save API key' },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-      key: {
-        id: data.id,
-        provider: data.provider,
-        keyName: data.key_name,
-        isActive: data.is_active,
-        createdAt: data.created_at,
-      },
-    });
-  } catch (error) {
-    console.error('[BYOK POST Error]', error);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+  const body = await request.json().catch(() => null) as { provider?: unknown; apiKey?: unknown } | null;
+  const apiKey = typeof body?.apiKey === 'string' ? body.apiKey.trim() : '';
+  if (!isProvider(body?.provider) || !apiKey || apiKey.length > 400 || /\s/.test(apiKey)) {
+    return reply(400, 'Paste the whole key, without spaces.');
   }
+  const provider = PROVIDERS[body.provider];
+
+  let check: Response;
+  try {
+    check = await provider.check(apiKey);
+  } catch {
+    return reply(502, `${provider.name} could not be reached to check the key. Try again in a moment.`);
+  }
+  if (check.status === 401 || check.status === 403) {
+    return reply(400, `${provider.name} didn't accept this key. Check that you copied all of it and that it is still active.`);
+  }
+  if (!check.ok) return reply(502, `${provider.name} could not check the key right now. Try again in a moment.`);
+
+  let encrypted: string;
+  try {
+    encrypted = encryptAPIKey(apiKey);
+  } catch {
+    return reply(500, 'The key could not be saved.');
+  }
+  const { error } = await session.supabase.from('user_api_keys').upsert(
+    { user_id: session.userId, provider: body.provider, encrypted_key: encrypted, is_active: true },
+    { onConflict: 'user_id,provider' },
+  );
+  if (error) {
+    console.error('[own keys] save failed', error);
+    return reply(500, 'The key could not be saved.');
+  }
+  return NextResponse.json({ success: true });
 }
 
-/**
- * DELETE /api/ai/byok
- * Remove an API key for a provider
- */
-export async function DELETE(request: Request) {
-  try {
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const provider = searchParams.get('provider') as Provider;
-
-    if (!provider) {
-      return NextResponse.json(
-        { error: 'Missing provider parameter' },
-        { status: 400 }
-      );
-    }
-
-    const { error } = await supabase
-      .from('user_api_keys')
-      .delete()
-      .eq('user_id', user.id)
-      .eq('provider', provider);
-
-    if (error) {
-      console.error('[BYOK DELETE Error]', error);
-      return NextResponse.json(
-        { error: 'Failed to delete API key' },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error('[BYOK DELETE Error]', error);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
-  }
-}
-
-/**
- * PATCH /api/ai/byok
- * Toggle API key active status
- */
+/** PATCH { provider, isActive }: pause or resume a saved key. */
 export async function PATCH(request: Request) {
-  try {
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+  const session = await signedIn();
+  if (!session) return reply(401, 'Unauthorized');
+  const body = await request.json().catch(() => null) as { provider?: unknown; isActive?: unknown } | null;
+  if (!isProvider(body?.provider) || typeof body.isActive !== 'boolean') return reply(400, 'Missing provider or isActive.');
 
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const body = await request.json();
-    const { provider, isActive } = body as { provider: Provider; isActive: boolean };
-
-    if (!provider || isActive === undefined) {
-      return NextResponse.json(
-        { error: 'Missing required fields: provider, isActive' },
-        { status: 400 }
-      );
-    }
-
-    const { error } = await supabase
-      .from('user_api_keys')
-      .update({ is_active: isActive })
-      .eq('user_id', user.id)
-      .eq('provider', provider);
-
-    if (error) {
-      console.error('[BYOK PATCH Error]', error);
-      return NextResponse.json(
-        { error: 'Failed to update API key status' },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error('[BYOK PATCH Error]', error);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+  const { error } = await session.supabase
+    .from('user_api_keys').update({ is_active: body.isActive })
+    .eq('user_id', session.userId).eq('provider', body.provider);
+  if (error) {
+    console.error('[own keys] update failed', error);
+    return reply(500, 'The key could not be changed.');
   }
+  return NextResponse.json({ success: true });
+}
+
+/** DELETE ?provider=: remove a saved key for good. */
+export async function DELETE(request: Request) {
+  const session = await signedIn();
+  if (!session) return reply(401, 'Unauthorized');
+  const provider = new URL(request.url).searchParams.get('provider');
+  if (!isProvider(provider)) return reply(400, 'Missing provider.');
+
+  const { error } = await session.supabase
+    .from('user_api_keys').delete().eq('user_id', session.userId).eq('provider', provider);
+  if (error) {
+    console.error('[own keys] delete failed', error);
+    return reply(500, 'The key could not be removed.');
+  }
+  return NextResponse.json({ success: true });
 }

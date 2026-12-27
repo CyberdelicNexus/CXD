@@ -6,6 +6,7 @@
 // and commits through store.applyCanvasBatch as one undoable batch, then hands
 // the new elements to the build reveal (camera glide + staged appearance).
 
+import { DESIGN_MODEL_ID } from "@/lib/ai/assistant-models";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCXDStore } from "@/store/cxd-store";
 import { useCollaborationContext } from "@/contexts/collaboration-context";
@@ -62,7 +63,6 @@ export interface ProposeOptions {
 }
 
 interface UseCanvasOperationsOptions {
-  provider?: string;
   selectedElementIds: string[];
   /** Saved "draw it like this" description for this project. */
   styleNote?: string;
@@ -144,7 +144,7 @@ function localize(proposal: SanitizedProposal, focus: AssistantFocus | undefined
   };
 }
 
-export function useCanvasOperations({ provider, selectedElementIds, styleNote, projectId, focus, threadKey }: UseCanvasOperationsOptions) {
+export function useCanvasOperations({ selectedElementIds, styleNote, projectId, focus, threadKey }: UseCanvasOperationsOptions) {
   const offCanvas = !!focus && focus.surface !== "canvas";
   const [proposals, setProposals] = useState<ProposalEntry[]>([]);
   const [proposingSince, setProposingSince] = useState<number | null>(null);
@@ -184,7 +184,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
       if (remaining === 0 && !superseded.current.has(entryId)) {
         stop();
         void logAssistantEvent({
-          entryId, event: "removed", projectId, model: provider, instruction,
+          entryId, event: "removed", projectId, model: DESIGN_MODEL_ID, instruction,
           payload: { secondsAfterBuild: Math.round(elapsed / 1000), built: builtIds.length },
         });
       } else if (elapsed > REMOVAL_WATCH_MS) {
@@ -192,7 +192,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
       }
     }, 5000);
     watchers.current.set(entryId, timer);
-  }, [projectId, provider]);
+  }, [projectId]);
 
   // Real elapsed time for the waiting indicator. The request is a single model
   // call with no intermediate stages to report, so the honest signal is the clock.
@@ -223,7 +223,6 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
         const result = await proposeCanvasOperations(
           directives.length ? `${instruction}\n\n${directives.join("\n")}` : instruction,
           {
-            provider,
             selectedElementIds: opts.targetIds ?? selectedElementIds,
             groundingText: opts.groundingText,
             taggedIds: opts.taggedIds,
@@ -270,7 +269,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
         // Beta log: when the form was offered, what was suggested against what was chosen.
         if (opts.suggestedForm) {
           void logAssistantEvent({
-            entryId: id, event: "form_picked", projectId, model: provider, instruction: shown,
+            entryId: id, event: "form_picked", projectId, model: DESIGN_MODEL_ID, instruction: shown,
             payload: { suggested: opts.suggestedForm, picked: opts.form ?? "assistant-decides" },
           });
         }
@@ -279,7 +278,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
         setProposingSince(null);
       }
     },
-    [provider, selectedElementIds, styleNote, focus, threadKey],
+    [selectedElementIds, styleNote, focus, threadKey],
   );
 
   /** Clear a stale failure notice — it must not outlive the turn it belongs to. */
@@ -362,7 +361,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
       if (canvasOk) watchBuild(entryId, builtIds, entry.instruction);
       if (canvasOk) {
         void logAssistantEvent({
-          entryId, event: "built", projectId, model: provider, instruction: entry.instruction,
+          entryId, event: "built", projectId, model: DESIGN_MODEL_ID, instruction: entry.instruction,
           payload: {
             form: entry.form ?? null,
             rows: entry.proposal.rows.map((r) => r.kind),
@@ -391,7 +390,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
         ),
       );
     },
-    [syncAddElement, projectId, provider, watchBuild, focus, offCanvas],
+    [syncAddElement, projectId, watchBuild, focus, offCanvas],
   );
 
   /** Put back the Framing answers an entry changed, leaving any edited since alone. */
@@ -441,7 +440,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
       // A proposal thrown away unbuilt is the clearest "this was not it" there is.
       if (entry && entry.status === "pending") {
         void logAssistantEvent({
-          entryId, event: "discarded", projectId, model: provider, instruction: entry.instruction,
+          entryId, event: "discarded", projectId, model: DESIGN_MODEL_ID, instruction: entry.instruction,
           payload: {
             form: entry.form ?? null,
             rows: entry.proposal.rows.map((r) => r.kind),
@@ -452,7 +451,7 @@ export function useCanvasOperations({ provider, selectedElementIds, styleNote, p
       }
     }
     setProposals((prev) => prev.map((p) => (p.id === entryId ? { ...p, status: "discarded" as const } : p)));
-  }, [projectId, provider]);
+  }, [projectId]);
 
   return { proposals, isProposing, elapsedSeconds, proposeError, propose, apply, applyLocal, discard, undoFraming, showOnCanvas, clearProposeError, markSuperseded };
 }
