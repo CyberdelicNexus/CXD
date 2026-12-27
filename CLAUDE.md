@@ -107,6 +107,12 @@ These are load-bearing — see `~/.claude/.../memory/MEMORY.md` for the full wri
 The assistant runs on **Claude only**. Model ids live in `src/lib/ai/assistant-models.ts`
 (client-safe); there is no model picker and no provider argument anywhere.
 
+The one exception is **image generation**: `/api/ai/generate-image` calls Google or OpenAI by
+plain fetch. Models, credits per image and shapes are in `image-models.ts`; request bodies and
+answer parsing in `image-generation.ts` (pure, verified). `openAIGate({ provider })` picks whose
+key is used. On the canvas, requests live in `image-jobs.ts`, outside the image element, because
+elements unmount when scrolled out of view; results are placed with `applyCanvasBatch`.
+
 Server routes live in `src/app/api/ai/*`. They share one skeleton — copy an existing
 route rather than reinventing it (`analyze`, `generate-elements`, `suggest-tags`):
 

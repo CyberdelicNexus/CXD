@@ -12,8 +12,28 @@ export const dynamic = 'force-dynamic';
 const PROVIDERS = {
   anthropic: {
     name: 'Anthropic',
+    rejects: (status: number) => status === 401 || status === 403,
     check: (key: string) => fetch('https://api.anthropic.com/v1/models?limit=1', {
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
+    }),
+  },
+  google: {
+    name: 'Google',
+    // Google answers a wrong key with a 400.
+    rejects: (status: number) => status === 400 || status === 401 || status === 403,
+    check: (key: string) => fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', {
+      headers: { 'x-goog-api-key': key },
+      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
+    }),
+  },
+  openai: {
+    name: 'OpenAI',
+    rejects: (status: number) => status === 401 || status === 403,
+    check: (key: string) => fetch('https://api.openai.com/v1/models', {
+      headers: { Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(8000),
       cache: 'no-store',
     }),
@@ -67,7 +87,7 @@ export async function POST(request: Request) {
   } catch {
     return reply(502, `${provider.name} could not be reached to check the key. Try again in a moment.`);
   }
-  if (check.status === 401 || check.status === 403) {
+  if (provider.rejects(check.status)) {
     return reply(400, `${provider.name} didn't accept this key. Check that you copied all of it and that it is still active.`);
   }
   if (!check.ok) return reply(502, `${provider.name} could not check the key right now. Try again in a moment.`);

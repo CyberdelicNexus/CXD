@@ -126,6 +126,11 @@ const config = {
           },
         },
 
+        "image-sweep": {
+          "0%": { transform: "translateX(-100%)" },
+          "70%, 100%": { transform: "translateX(100%)" },
+        },
+
         glow: {
           "0%, 100%": {
             opacity: "1",
@@ -142,6 +147,7 @@ const config = {
         "accordion-up": "accordion-up 0.2s ease-out",
         shimmer: "shimmer 2s linear infinite",
         glow: "glow 2s ease-in-out infinite",
+        "image-sweep": "image-sweep 3.2s ease-in-out infinite",
       },
 
       backgroundImage: {

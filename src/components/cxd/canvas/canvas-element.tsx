@@ -42,6 +42,8 @@ import {
 } from "@/lib/style-presets";
 import { useTagVisibility } from "@/lib/tag-visibility";
 import { useRevealDelay } from "@/lib/ai/assistant-build";
+import { closeImagePanel, loadImageModels, openImagePanel, useImageJobs } from "@/lib/ai/image-jobs";
+import { ImageJobVeil, ImagePromptPanel } from "./image-prompt-panel";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -128,6 +130,7 @@ import {
   Zap,
   Eye,
   EyeOff,
+  Sparkles,
   Heading,
   Layers,
   Radio,
@@ -7640,6 +7643,18 @@ function ImageCard({
   };
   const [isUploading, setIsUploading] = useState(false);
   const [hasImage, setHasImage] = useState(!!element.src);
+  const promptOpen = useImageJobs((s) => s.openFor === element.id) && !isReadOnly;
+  const isGenerating = useImageJobs((s) => s.jobs[element.id]?.status === "working");
+  const canGenerate = useImageJobs((s) => s.models !== null && (s.models.length > 0 || s.canBringKeys)) && !isReadOnly;
+  useEffect(() => {
+    if (!isReadOnly && (isSelected || !element.src)) void loadImageModels();
+  }, [isReadOnly, isSelected, element.src]);
+  // The prompt panel belongs to the selection.
+  const wasSelected = useRef(isSelected);
+  useEffect(() => {
+    if (wasSelected.current && !isSelected) closeImagePanel(element.id);
+    wasSelected.current = isSelected;
+  }, [isSelected, element.id]);
   const [isCropping, setIsCropping] = useState(false);
   // Storyboard reframe: drag the covered image to set its focal point.
   const [isRepositioning, setIsRepositioning] = useState(false);
@@ -7839,11 +7854,13 @@ function ImageCard({
   }, []);
 
   useEffect(() => {
-    if (!hasImage) {
+    // A generated image arrives without going through the upload above, which
+    // keeps hasImage. While one is on its way, a paste must not take its place.
+    if (!hasImage && !element.src && !isGenerating) {
       window.addEventListener("paste", handlePaste);
       return () => window.removeEventListener("paste", handlePaste);
     }
-  }, [hasImage, handlePaste]);
+  }, [hasImage, element.src, isGenerating, handlePaste]);
 
   // Handle crop box dragging
   const handleCropMouseDown = (
@@ -8120,12 +8137,16 @@ function ImageCard({
   // Show upload UI when no image
   if (!element.src) {
     return (
-      <div className="w-full h-full rounded-lg border border-border bg-card/80 backdrop-blur flex flex-col items-center justify-center p-4 gap-3">
+      <div className="relative w-full h-full rounded-lg border border-border bg-card/80 backdrop-blur flex flex-col items-center justify-center p-4 gap-3">
+        <ImageJobVeil elementId={element.id} />
+        {promptOpen && <ImagePromptPanel element={element} zoom={canvasZoom} />}
         {isUploading ? (
           <>
             <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
             <span className="text-sm text-muted-foreground">Uploading...</span>
           </>
+        ) : isGenerating ? (
+          <ImageIcon className="w-8 h-8 text-muted-foreground" />
         ) : (
           <>
             <ImageIcon className="w-8 h-8 text-muted-foreground" />
@@ -8136,19 +8157,34 @@ function ImageCard({
               onChange={handleFileChange}
               className="hidden"
             />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                fileInputRef.current?.click();
-              }}
-              className="gap-2"
-              data-no-drag
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Upload Image
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fileInputRef.current?.click();
+                }}
+                className="gap-2"
+                data-no-drag
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {canGenerate ? "Upload" : "Upload Image"}
+              </Button>
+              {canGenerate && (
+                // The click carries on to the element, which selects it.
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openImagePanel(element.id)}
+                  className="gap-2 border-violet-500/40"
+                  data-no-drag
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                  Generate
+                </Button>
+              )}
+            </div>
             <div className="text-xs text-muted-foreground">
               or paste from clipboard
             </div>
@@ -8243,6 +8279,8 @@ function ImageCard({
       className="w-full h-full relative"
       data-crop-mode={isCropping ? "true" : undefined}
     >
+      <ImageJobVeil elementId={element.id} />
+      {promptOpen && <ImagePromptPanel element={element} zoom={canvasZoom} />}
       <div
         ref={sbFrameRef}
         className={cn("w-full h-full flex flex-col", isStoryboard && "rounded-md overflow-hidden shadow-xl")}
@@ -8523,8 +8561,20 @@ function ImageCard({
       </div>
       {/* Image edit toolbar — single icon-only pill below the image.
           Positioned at -bottom-16 to clear the rotation handle (~ -39px stem). */}
-      {isSelected && !isCropping && !isReadOnly && overlayToolbar(
+      {isSelected && !isCropping && !isReadOnly && !promptOpen && overlayToolbar(
         <>
+          {canGenerate && (
+            <>
+              <button
+                onClick={() => openImagePanel(element.id)}
+                className="p-1.5 rounded-md text-violet-300 hover:bg-primary/20 hover:text-primary transition-colors"
+                title="Edit with a prompt"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+              </button>
+              <div className="w-px h-4 bg-border mx-0.5" />
+            </>
+          )}
           {/* Replace the image file (storyboard keeps its cell ratio; a plain
               image block re-fits to the new image's aspect ratio). */}
           <input

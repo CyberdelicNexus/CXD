@@ -1132,6 +1132,9 @@ const docSections: DocSection[] = [
             The assistant runs on Claude. A message uses 1 credit and a canvas change uses 8; the credit menu in the navbar shows what you have left.
             On Pro and Lifetime you can add your own Claude key under <strong className="text-white">Settings → AI</strong>. The assistant then runs on your Anthropic account and uses no credits.
           </p>
+          <p className="mt-3 text-white/60 leading-relaxed">
+            Generated images use 5 to 8 credits each, depending on the model; the prompt panel shows the total before you start. Your own Google or OpenAI key works for these in the same way.
+          </p>
         </div>
 
         <div>

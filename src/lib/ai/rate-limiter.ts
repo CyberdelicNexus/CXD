@@ -14,8 +14,8 @@ import { Ratelimit } from '@upstash/ratelimit';
 import { getRedis } from '@/lib/redis';
 
 /** Canvas changes have their own allowance, so tag suggestions and insights
- *  can't use it up in the middle of a working session. */
-export type AIBucket = 'chat' | 'analysis' | 'changes';
+ *  can't use it up in the middle of a working session. So do images. */
+export type AIBucket = 'chat' | 'analysis' | 'changes' | 'images';
 
 const WINDOW_MS = 60_000;
 
@@ -30,6 +30,7 @@ interface TierLimits {
   chat: number;
   analysis: number;
   changes: number;
+  images: number;
 }
 
 function tierLimits(planId: string): TierLimits {
@@ -39,18 +40,21 @@ function tierLimits(planId: string): TierLimits {
         chat:     intFromEnv('AI_RATE_CHAT_PRO',     30),
         analysis: intFromEnv('AI_RATE_ANALYSIS_PRO',  5),
         changes:  intFromEnv('AI_RATE_CHANGES_PRO', 10),
+        images:   intFromEnv('AI_RATE_IMAGES_PRO', 6),
       };
     case 'lifetime':
       return {
         chat:     intFromEnv('AI_RATE_CHAT_LIFETIME',     60),
         analysis: intFromEnv('AI_RATE_ANALYSIS_LIFETIME', 10),
         changes:  intFromEnv('AI_RATE_CHANGES_LIFETIME', 15),
+        images:   intFromEnv('AI_RATE_IMAGES_LIFETIME', 10),
       };
     case 'beta_tester':
       return {
         chat:     intFromEnv('AI_RATE_CHAT_BETA',     30),
         analysis: intFromEnv('AI_RATE_ANALYSIS_BETA',  5),
         changes:  intFromEnv('AI_RATE_CHANGES_BETA', 10),
+        images:   intFromEnv('AI_RATE_IMAGES_BETA', 6),
       };
     case 'free':
     default:
@@ -58,6 +62,7 @@ function tierLimits(planId: string): TierLimits {
         chat:     intFromEnv('AI_RATE_CHAT_FREE',     5),
         analysis: intFromEnv('AI_RATE_ANALYSIS_FREE', 1),
         changes:  intFromEnv('AI_RATE_CHANGES_FREE', 2),
+        images:   intFromEnv('AI_RATE_IMAGES_FREE', 2),
       };
   }
 }
@@ -182,7 +187,9 @@ export function recordRequest(userId: string, endpoint: AIBucket): void {
 // ---------------------------------------------------------------------------
 
 const MAX_CONCURRENT_AI_REQUESTS_PER_USER = 2;
-const CONCURRENCY_TTL_SECONDS = 90; // safety: stale slots auto-expire if release fails
+// Safety: stale slots auto-expire if release fails. Longer than the slowest
+// route (180s), or a slot would be handed out again while it is still in use.
+const CONCURRENCY_TTL_SECONDS = 190;
 const inMemoryConcurrent = new Map<string, number>();
 
 /**

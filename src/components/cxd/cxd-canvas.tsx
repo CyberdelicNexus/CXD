@@ -5424,6 +5424,7 @@ export function CXDCanvas() {
                 }
                 setSelectedEdgeId(null);
               }}
+              isReadOnly={!canEdit}
               canvasZoom={canvasZoom}
               onEnterBoard={handleEnterBoard}
               onStartConnector={handleStartConnector}

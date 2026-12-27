@@ -8,6 +8,7 @@ import { CreditTopUpModal } from "@/components/cxd/credit-topup-modal";
 import { OwnKeySettings } from "./own-key-settings";
 import { useAICredits } from "@/hooks/use-ai-credits";
 import { creditCostFor } from "@/lib/ai-credit-config";
+import { IMAGE_MODELS } from "@/lib/ai/image-models";
 
 export function AISettings() {
   const { credits, remainingCredits, totalCredits } = useAICredits();
@@ -40,6 +41,7 @@ export function AISettings() {
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
           A message uses {creditCostFor("chat")} credit. A canvas change uses {creditCostFor("canvasOperations")}.
+          An image uses {Math.min(...IMAGE_MODELS.map((m) => m.credits))} to {Math.max(...IMAGE_MODELS.map((m) => m.credits))}, depending on the model.
           {credits?.periodEnd && <> Resets on {credits.periodEnd.toLocaleDateString()}.</>}
         </p>
         <Button size="sm" variant="outline" className="mt-3" onClick={() => setShowTopUp(true)}>Get more credits</Button>
