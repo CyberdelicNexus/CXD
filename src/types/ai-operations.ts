@@ -19,6 +19,8 @@ export interface CanvasInventoryItem {
   height: number;
   containerId?: string;
   tags?: string[];
+  /** Why it serves the core, in the designer's words. */
+  servesCore?: string;
   selected?: boolean;
   /** Present on Plan tasks. */
   task?: { status?: string; priority?: string; dueDate?: string };

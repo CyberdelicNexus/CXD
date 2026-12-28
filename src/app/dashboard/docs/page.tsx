@@ -1118,6 +1118,32 @@ const docSections: DocSection[] = [
         </div>
 
         <div>
+          <h2 className="text-2xl font-semibold mb-3 text-white">Find Connections to the Core</h2>
+          <p className="text-white/60 mb-4 leading-relaxed">
+            A tag or a connector links an element to the core, but it doesn't say why. Open a face, choose Find connections, and answer one question at a time.
+            The assistant only asks: the reasons are yours.
+          </p>
+          <ul className="space-y-3 text-white/60">
+            <li className="flex items-start gap-3">
+              <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />
+              <span><strong className="text-white">Ask me more</strong> — The assistant reads your answer and asks what follows from it (1 credit, or your own Claude key). The first questions are free</span>
+            </li>
+            <li className="flex items-start gap-3">
+              <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />
+              <span><strong className="text-white">That's why</strong> — When you have found it, edit your words and keep them. The dashed line to the core turns solid, and the element shows your reason</span>
+            </li>
+            <li className="flex items-start gap-3">
+              <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />
+              <span><strong className="text-white">When the core changes</strong> — The Map asks whether your earlier reasons still hold</span>
+            </li>
+            <li className="flex items-start gap-3">
+              <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />
+              <span><strong className="text-white">Microphone</strong> — Speak instead of typing, here and in the assistant. Your browser turns speech into text, and some browsers, such as Chrome, send the audio to their own service to do it</span>
+            </li>
+          </ul>
+        </div>
+
+        <div>
           <h2 className="text-2xl font-semibold mb-3 text-white">System Insights</h2>
           <p className="text-white/60 mb-4 leading-relaxed">
             Select a face, the Core or a chat to open the System Insights panel. It reviews your design for Balance, Coverage, Coherence, Risk,

@@ -15,6 +15,22 @@ export const CHANGELOG: ChangelogEntry[] = [
     isLatest: true,
     changes: [
       {
+        category: 'feature',
+        description: 'Find connections: in the Map, open a face and the assistant asks, one question at a time, how each element serves your core. It never answers for you. What you keep, in your own words, becomes the connection',
+      },
+      {
+        category: 'feature',
+        description: 'Speak instead of typing: a microphone in the assistant and in Find connections turns what you say into text, in browsers that support it',
+      },
+      {
+        category: 'improvement',
+        description: 'A tag or a connector to the core now shows as a faint, dashed line until you say why. If your core changes, the Map asks whether your reasons still hold',
+      },
+      {
+        category: 'bugfix',
+        description: 'Experience elements on the canvas are no longer counted, or shown, as elements of the face they open',
+      },
+      {
         category: 'improvement',
         description: 'Cyberdelic Assistant now runs on Claude for everyone, on every plan. There is no model to choose any more, and a chat message uses 1 credit',
       },

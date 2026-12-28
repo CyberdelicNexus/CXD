@@ -13,7 +13,7 @@ import { fetchProjectById } from "@/lib/supabase-projects";
 import { queryTasks } from "@/utils/task-engine";
 import { SENSORY_DOMAINS } from "@/types/cxd-schema";
 import { calculateOKRProgress, calculateObjectiveProgress } from "@/types/version-types";
-import { HYPERCUBE_FACE_TAGS, type CanvasElement, type HypercubeFaceTag } from "@/types/canvas-elements";
+import { HYPERCUBE_FACE_TAGS, isFaceWindow, type CanvasElement, type HypercubeFaceTag } from "@/types/canvas-elements";
 import type { CXDProject } from "@/types/cxd-schema";
 import type { ExperienceInsights } from "@/lib/ai/experience-insights";
 
@@ -158,7 +158,7 @@ export function ProjectDetailPanel({
   }, [elements]);
 
   const taggedCount = useMemo(
-    () => elements.filter((e) => e.hypercubeTags && e.hypercubeTags.length > 0).length,
+    () => elements.filter((e) => !isFaceWindow(e) && e.hypercubeTags && e.hypercubeTags.length > 0).length,
     [elements],
   );
 
@@ -204,7 +204,7 @@ export function ProjectDetailPanel({
   // Canvas coverage per hypercube face: how many elements carry each tag.
   const faceCounts = useMemo(() => {
     const counts = Object.fromEntries(HYPERCUBE_FACE_TAGS.map((t) => [t, 0])) as Record<HypercubeFaceTag, number>;
-    for (const e of elements) for (const t of e.hypercubeTags || []) if (t in counts) counts[t as HypercubeFaceTag]++;
+    for (const e of elements) for (const t of isFaceWindow(e) ? [] : e.hypercubeTags || []) if (t in counts) counts[t as HypercubeFaceTag]++;
     return counts;
   }, [elements]);
   const facesCovered = HYPERCUBE_FACE_TAGS.filter((t) => faceCounts[t] > 0).length;

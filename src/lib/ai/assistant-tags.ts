@@ -18,6 +18,8 @@ export interface TaggedElementContext {
   where: string;
   text?: string;
   faces?: string[];
+  /** Why it serves the core, in the designer's words. */
+  servesCore?: string;
   task?: string;
   contains?: string[];
   /** Tagged in an earlier message of this conversation, not this one. */
@@ -181,6 +183,7 @@ export function describeTagged(
       where: elementPlace(el, elements, openBoardId),
       ...(text ? { text } : {}),
       ...(el.hypercubeTags?.length ? { faces: [...el.hypercubeTags] } : {}),
+      ...(el.coreLink?.why ? { servesCore: el.coreLink.why } : {}),
       ...(task ? { task } : {}),
       ...(contains.length > 0 ? { contains } : {}),
       ...(earlier ? { earlier: true } : {}),

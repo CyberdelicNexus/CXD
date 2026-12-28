@@ -15,6 +15,7 @@ import {
   BoardElement,
   elementMatchesFace,
   getEffectiveHypercubeTags,
+  isFaceWindow,
 } from "@/types/canvas-elements";
 import {
   ChevronRight,
@@ -40,10 +41,10 @@ import {
   Brain,
   Heart,
   Globe,
-  Target,
   Tag,
   Loader2,
   Sparkles,
+  Target,
   Zap,
   StickyNote,
   MessageSquarePlus,
@@ -64,9 +65,13 @@ import { changedFaces, previewProposal, type FaceChange, type PendingPreview } f
 import { CUBE_SIZE, defaultCubeScale, workLayout } from "@/lib/map-layout";
 import { nextStep } from "@/lib/map-next-step";
 import { CORE_ID, LOOSE, buildConstellation, coreWeight, focusOn, type Star, type StarLink } from "@/lib/living-face/constellation";
-import { askAboutLink, askAboutStar, reachText, type AssistantDraft } from "@/lib/living-face/glance";
+import { askAboutLink, askAboutStar, heldText, type AssistantDraft } from "@/lib/living-face/glance";
 import type { LivingFaceProps } from "./living-face/living-face";
 import { StarCard } from "./living-face/star-card";
+import { ReflectionCard } from "./living-face/reflection-card";
+import { coreText } from "@/lib/living-face/core-link";
+import { getElementBody } from "@/utils/ai-context-aggregator";
+import { useCanvasPermissions } from "@/hooks/use-canvas-permissions";
 import { createTasksFromAI } from "@/lib/ai/task-creation-service";
 import type { AssistantFocus } from "@/lib/ai/assistant-focus";
 import { creditCostFor } from "@/lib/ai-credit-config";
@@ -555,6 +560,7 @@ export function Hypercube3D({
   const [selectedStar, setSelectedStar] = useState<string | null>(null);
   const [pointedStar, setPointedStar] = useState<string | null>(null);
   const [showLoose, setShowLoose] = useState(false);
+  const [reflecting, setReflecting] = useState(false);
 
   // Two-mode interaction system per specification
   // DEFAULT: auto-rotate, non-interactive cube, face buttons are primary
@@ -1018,7 +1024,7 @@ export function Hypercube3D({
       `Project: ${project.title || 'Untitled Experience'}`,
       `\nCurrent State:`,
       `- ${elements.length} canvas elements`,
-      `- ${elements.filter((e: any) => e.hypercubeTags?.length).length} tagged elements`,
+      `- ${elements.filter((e: CanvasElement) => !isFaceWindow(e) && e.hypercubeTags?.length).length} tagged elements`,
       `- ${Object.values(intensities).filter((i: any) => i.completion > 0.25).length}/6 active faces`,
     ];
 
@@ -1385,9 +1391,9 @@ export function Hypercube3D({
         if (interactionMode === "explore") {
           // Exit explore mode, return to default orientation
           exitExploreMode();
-        } else if (selectedStar || showLoose) {
+        } else if (selectedStar) {
           setSelectedStar(null);
-          setShowLoose(false);
+          setReflecting(false);
         } else if (focusedFaceIndex !== null || isCoreSelected) {
           // Clear selection in default mode
           returnToDefault();
@@ -1410,7 +1416,6 @@ export function Hypercube3D({
     focusedFaceIndex,
     isCoreSelected,
     selectedStar,
-    showLoose,
   ]);
 
   const getTaggedElementsForFace = useMemo(() => {
@@ -1614,6 +1619,7 @@ export function Hypercube3D({
     setSelectedStar(null);
     setPointedStar(null);
     setShowLoose(false);
+    setReflecting(false);
     setListQuery("");
   }, [insideFace, currentChatKey]);
   // Selected things can be deleted, or folded away, while they are selected.
@@ -1633,9 +1639,29 @@ export function Hypercube3D({
     else onSelectSection(CUBE_FACES[star.face].id);
   };
   const [draft, setDraft] = useState<(AssistantDraft & { id: string }) | undefined>();
-  const askStar = (star: Star, connect?: boolean) => setDraft({ id: uuidv4(), ...askAboutStar(star, project?.canvasLayout?.elements || [], connect) });
+  const askStar = (star: Star) => setDraft({ id: uuidv4(), ...askAboutStar(star, project?.canvasLayout?.elements || []) });
   const askLink = (link: StarLink) => setDraft({ id: uuidv4(), ...askAboutLink(link, constellation!.stars, project?.canvasLayout?.elements || []) });
-  const looseCount = insideFace !== null && constellation ? constellation.total - constellation.reached : 0;
+  const { access: canvasAccess } = useCanvasPermissions(project?.id ?? null);
+  const canReflect = canvasAccess?.canEdit ?? true;
+  const core = project ? coreText(project) : "";
+  const toReflect = constellation?.toReflect ?? [];
+  const reflectOn = (id: string) => {
+    setShowLoose(false);
+    // Without a core there is nothing to connect to yet.
+    if (!core) {
+      onCoreClick();
+      return;
+    }
+    setSelectedStar(id);
+    setReflecting(true);
+  };
+  const reflectStar = reflecting ? constellation?.stars.find((s) => s.id === selectedStar && s.kind === "element") : undefined;
+  const selectStar = (id: string | null) => {
+    setReflecting(false);
+    setSelectedStar(id);
+  };
+  const keepWhy = (id: string, why: string) =>
+    useCXDStore.getState().updateCanvasElement(id, { coreLink: { why, core, at: new Date().toISOString() } });
   const listed = listQuery.trim()
     ? focusedElementPreviews.filter((p: ElementPreview) => p.title.toLowerCase().includes(listQuery.trim().toLowerCase()))
     : focusedElementPreviews;
@@ -1850,7 +1876,7 @@ export function Hypercube3D({
             working={assistantWorking}
             workingOn={workingOn}
             focusId={pointed ?? selected ?? (showLoose ? LOOSE : null)}
-            onSelect={setSelectedStar}
+            onSelect={selectStar}
             onOpenStar={openStar}
             onGoToFace={selectFace}
             onUnavailable={dropLivingFace}
@@ -2303,8 +2329,8 @@ export function Hypercube3D({
               title={focusedFace ? focusedFace.label : isCoreSelected ? "Core" : "Whole experience"}
               detail={
                 focusedFace
-                  ? `${Math.round(shownVisuals[focusedFace.id].completion * 100)}% developed${selectedStage && focusedFace.id in (activeStageFaces ?? {}) ? ` in ${selectedStage.name}` : ""}${constellation?.total ? ` · ${reachText(constellation.total, constellation.reached)}` : ""}`
-                  : [selectedStage?.name, constellation && reachText(constellation.total, constellation.reached)].filter(Boolean).join(" · ")
+                  ? `${Math.round(shownVisuals[focusedFace.id].completion * 100)}% developed${selectedStage && focusedFace.id in (activeStageFaces ?? {}) ? ` in ${selectedStage.name}` : ""}${constellation?.total ? ` · ${heldText(constellation.total, constellation.held)}` : ""}`
+                  : [selectedStage?.name, constellation && heldText(constellation.total, constellation.held)].filter(Boolean).join(" · ")
               }
               changes={faceChanges}
             />
@@ -2907,19 +2933,33 @@ export function Hypercube3D({
                 {suggestNote}
               </div>
             )}
-            {selected && constellation && (
+            {reflectStar && project && (
+              <ReflectionCard
+                key={reflectStar.id}
+                projectId={project.id}
+                star={reflectStar}
+                core={core}
+                elementText={getElementBody(project.canvasLayout?.elements?.find((el: CanvasElement) => el.id === reflectStar.id)!, 1200)}
+                next={toReflect.find((t) => t.id !== reflectStar.id) ?? null}
+                onKeep={(why) => keepWhy(reflectStar.id, why)}
+                onNext={reflectOn}
+                onClose={() => setReflecting(false)}
+              />
+            )}
+            {selected && !reflectStar && constellation && (
               <StarCard
                 constellation={constellation}
                 selected={selected}
-                onSelect={setSelectedStar}
+                onSelect={selectStar}
                 onGoToFace={selectFace}
                 onOpenElement={openElement}
                 onOpenStar={openStar}
                 onAskStar={askStar}
                 onAskLink={askLink}
+                onReflect={canReflect ? reflectOn : undefined}
               />
             )}
-            {!selected && isTaggedListOpen && focusedElementPreviews.length > 0 && (() => {
+            {!selected && !reflectStar && isTaggedListOpen && focusedElementPreviews.length > 0 && (() => {
               const railHue = focusedFace ? focusedFace.tint.hue : 270; // Purple for core
               return (
                 <div
@@ -2987,19 +3027,17 @@ export function Hypercube3D({
                 </div>
               );
             })()}
-            <div className={cn("flex items-center gap-2", selected && "hidden")}>
-              {LivingFace && looseCount > 0 && looseCount < (constellation?.total ?? 0) && (
+            <div className={cn("flex items-center gap-2", (selected || reflectStar) && "hidden")}>
+              {canReflect && toReflect.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setShowLoose((on) => !on)}
-                  aria-pressed={showLoose}
-                  title="Show the elements that no connector or container links to the core"
-                  className={cn(
-                    "pointer-events-auto flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-medium shadow-lg backdrop-blur transition-colors",
-                    showLoose ? "border-amber-300/70 bg-amber-400/20 text-amber-100" : "border-amber-300/30 bg-card/85 text-amber-200 hover:bg-amber-400/10",
-                  )}
+                  onClick={() => reflectOn(toReflect[0].id)}
+                  onPointerEnter={() => setShowLoose(true)}
+                  onPointerLeave={() => setShowLoose(false)}
+                  title="Find out, one question at a time, how each element serves the core"
+                  className="pointer-events-auto flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-violet-300/50 bg-violet-500/25 px-3.5 text-xs font-medium text-violet-50 shadow-lg backdrop-blur transition-colors hover:bg-violet-500/40"
                 >
-                  <Target className="h-3.5 w-3.5" /> {looseCount} not connected
+                  <Sparkles className="h-3.5 w-3.5" /> Find connections · {toReflect.length}
                 </button>
               )}
               {focusedElementPreviews.length > 0 && (

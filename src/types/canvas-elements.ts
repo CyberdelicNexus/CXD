@@ -181,8 +181,21 @@ export interface CanvasElementBase {
   boardId?: string | null; // ID of the board this element belongs to (null = root canvas)
   surface?: SurfaceType; // Which surface this element belongs to ('canvas' or 'hypercube')
   hypercubeTags?: HypercubeFaceTag[]; // Optional semantic face tags
+  coreLink?: CoreLink | null; // Why it serves the intention, as the designer put it
   inInbox?: boolean; // If true, element is in the Task Inbox (not yet placed on canvas)
   groupId?: string; // ID of the group this element belongs to (for logical grouping)
+}
+
+/**
+ * A considered connection to the core. A tag or connector only says two things
+ * are linked; this says why. Only the designer writes it: nothing generated is
+ * stored here without them having said it and kept it.
+ */
+export interface CoreLink {
+  why: string;
+  /** What the core said at the time, to notice when it has moved on. */
+  core: string;
+  at: string;
 }
 
 // Canvas group for logical grouping of elements
@@ -490,15 +503,22 @@ export function makeEmptyTableCells(rows: number, cols: number): TableCell[][] {
 // untagging the container therefore untags its whole subtree automatically.
 
 /**
+ * An experience block is a window onto a face's own Framing answers, not
+ * something designed for that face. Counting it would count the face twice.
+ */
+export const isFaceWindow = (element: CanvasElement): boolean => element.type === 'experienceBlock';
+
+/**
  * Effective face tags for an element: its own tags plus every ancestor
  * container's tags (walking `containerId` up the chain). Pass either the full
  * element array or a prebuilt id→element Map — pass a Map when calling this in
- * a hot filter loop to avoid repeated linear scans.
+ * a hot filter loop to avoid repeated linear scans. Face windows have none.
  */
 export function getEffectiveHypercubeTags(
   element: CanvasElement,
   elements: CanvasElement[] | ReadonlyMap<string, CanvasElement>,
 ): HypercubeFaceTag[] {
+  if (isFaceWindow(element)) return [];
   const own = element.hypercubeTags ?? [];
   if (!element.containerId) return own;
 

@@ -15,7 +15,7 @@ import {
 } from '@/types/cxd-schema';
 import type { EngagementLevelCode, StagePresenceTypeCode } from '@/types/cxd-schema';
 import type { HypercubeFaceTag } from '@/types/canvas-elements';
-import { HYPERCUBE_FACE_COLORS, HYPERCUBE_FACE_TAGS } from '@/types/canvas-elements';
+import { HYPERCUBE_FACE_COLORS, HYPERCUBE_FACE_TAGS, isFaceWindow } from '@/types/canvas-elements';
 import dynamic from 'next/dynamic';
 
 // Lazy-load Hypercube3D to avoid SSR issues with Three.js
@@ -782,6 +782,7 @@ function HypercubeMapSection({ project }: { project: CXDProject }) {
     let untaggedCount = 0;
 
     for (const el of elements) {
+      if (isFaceWindow(el)) continue;
       const tags = el.hypercubeTags;
       if (tags && tags.length > 0) {
         taggedCount++;

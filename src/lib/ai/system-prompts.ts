@@ -365,6 +365,7 @@ export function getTaggedElementsBlock(tagged: unknown): string {
       list(t.faces, 7).length > 0 ? `faces: ${list(t.faces, 7).join(", ")}` : "",
       str(t.task, 80) && `task: ${str(t.task, 80)}`,
       str(t.text, 600) && `says: ${str(t.text, 600)}`,
+      str(t.servesCore, 600) && `serves the core because, in the designer's words: ${str(t.servesCore, 600)}`,
       list(t.contains, 20).length > 0 ? `contains: ${list(t.contains, 20).join("; ")}` : "",
     ].filter(Boolean);
     return `- @${str(t.title, 80)} (${details.join(" | ")})`;

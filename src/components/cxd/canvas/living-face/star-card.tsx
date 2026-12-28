@@ -3,11 +3,11 @@
 // What is selected in the constellation: what it says, what it is joined to,
 // whether it reaches the core, and what can be done about it.
 
-import { ArrowUpRight, MessageSquarePlus, Settings2, Sparkles, Target, X } from "lucide-react";
+import { ArrowUpRight, MessageSquarePlus, Pencil, Settings2, Sparkles, Target, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HYPERCUBE_FACE_COLORS, SECTION_TO_FACE_TAG } from "@/types/canvas-elements";
 import { CORE_ID, type Constellation, type Star, type StarLink } from "@/lib/living-face/constellation";
-import { linkText, reachText, wayText } from "@/lib/living-face/glance";
+import { heldText, linkText, wayText } from "@/lib/living-face/glance";
 import { CUBE_FACES } from "../hypercube-geometry";
 
 const MAX_CHIPS = 4;
@@ -19,8 +19,10 @@ interface StarCardProps {
   onGoToFace: (face: number) => void;
   onOpenElement: (id: string) => void;
   onOpenStar: (star: Star) => void;
-  onAskStar: (star: Star, connect?: boolean) => void;
+  onAskStar: (star: Star) => void;
   onAskLink: (link: StarLink) => void;
+  /** Find out, or change, why an element serves the core. Left out for people who can only look. */
+  onReflect?: (id: string) => void;
 }
 
 export const faceColor = (face: number) => HYPERCUBE_FACE_COLORS[SECTION_TO_FACE_TAG[CUBE_FACES[face].id]];
@@ -32,7 +34,7 @@ interface Chip {
   onClick: () => void;
 }
 
-export function StarCard({ constellation, selected, onSelect, onGoToFace, onOpenElement, onOpenStar, onAskStar, onAskLink }: StarCardProps) {
+export function StarCard({ constellation, selected, onSelect, onGoToFace, onOpenElement, onOpenStar, onAskStar, onAskLink, onReflect }: StarCardProps) {
   const { stars, links } = constellation;
   const link = links.find((l) => l.id === selected);
   const star = stars.find((s) => s.id === selected);
@@ -58,8 +60,12 @@ export function StarCard({ constellation, selected, onSelect, onGoToFace, onOpen
 
   const title = link ? `${find(link.from).label} → ${find(link.to).label}` : star!.label;
   const says = link ? linkText(link, stars) : star!.excerpt;
-  const way = !star ? "" : star.kind === "element" ? wayText(star) : star.kind === "core" ? reachText(star.total, star.reached) : "";
-  const loose = star?.kind === "element" && star.reach === null;
+  const way = !star ? "" : star.kind === "element" ? wayText(star) : star.kind === "core" ? heldText(star.total, star.held) : "";
+  // On a line to the core, it is the element at its other end that is meant.
+  const element = star?.kind === "element" ? star : link?.to === CORE_ID && find(link.from).kind === "element" ? find(link.from) : undefined;
+  const open = !!element && element.bond !== "held";
+  const why = star?.kind === "element" && !star.coveredBy ? star.why : "";
+  const reflect = element && element.phase === "solid" ? onReflect : undefined;
   const button = "flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60";
 
   return (
@@ -79,10 +85,11 @@ export function StarCard({ constellation, selected, onSelect, onGoToFace, onOpen
       </div>
       {says && <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-white/80">{says}</p>}
       {way && (
-        <p className={cn("mt-1.5 flex items-start gap-1.5 text-xs leading-snug", loose ? "text-amber-200" : "text-sky-200")}>
+        <p className={cn("mt-1.5 flex items-start gap-1.5 text-xs leading-snug", open ? "text-amber-200" : "text-sky-200")}>
           <Target aria-hidden className="mt-px h-3.5 w-3.5 flex-shrink-0" /> {way}
         </p>
       )}
+      {why && <p className="mt-1 line-clamp-3 pl-5 text-[13px] leading-snug text-white">“{why}”</p>}
       {chips.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {chips.slice(0, MAX_CHIPS).map((chip) => (
@@ -100,15 +107,19 @@ export function StarCard({ constellation, selected, onSelect, onGoToFace, onOpen
         </div>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
-        {loose && (
-          <button type="button" onClick={() => onAskStar(star!, true)} className={cn(button, "bg-violet-500/80 text-white hover:bg-violet-500")}>
-            <Sparkles className="h-3.5 w-3.5" /> Connect to the core
+        {reflect && (
+          <button
+            type="button"
+            onClick={() => reflect(element!.id)}
+            className={cn(button, open ? "bg-violet-500/80 text-white hover:bg-violet-500" : "border border-white/20 text-white/85 hover:bg-white/10")}
+          >
+            {open ? <Sparkles className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />} {open ? "Find the connection" : element!.coveredBy ? "Say why" : "Edit why"}
           </button>
         )}
         <button
           type="button"
           onClick={() => (link ? onAskLink(link) : onAskStar(star!))}
-          className={cn(button, loose ? "border border-white/20 text-white/85 hover:bg-white/10" : "bg-violet-500/80 text-white hover:bg-violet-500")}
+          className={cn(button, open && reflect ? "border border-white/20 text-white/85 hover:bg-white/10" : "bg-violet-500/80 text-white hover:bg-violet-500")}
         >
           <MessageSquarePlus className="h-3.5 w-3.5" /> Ask the assistant
         </button>

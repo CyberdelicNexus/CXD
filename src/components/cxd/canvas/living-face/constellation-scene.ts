@@ -31,7 +31,7 @@ const FACE_LIGHT = CUBE_FACES.map((f) => {
 });
 
 /** How present each kind of line is until something is pointed at. */
-const LINE_REST: Record<LinkKind, number> = { connector: 0.62, holds: 0.42, shows: 0.2, names: 0.26, core: 0.24, face: 0.1, bridge: 0.3 };
+const LINE_REST: Record<LinkKind, number> = { connector: 0.62, holds: 0.42, names: 0.26, core: 0.24, face: 0.1, bridge: 0.3 };
 /** Up to this many lines between cards are drawn at full strength. */
 const CALM_LINES = 14;
 /** What is left of everything else while something is pointed at. */
@@ -58,8 +58,6 @@ interface LiveStar {
   weight: number;
   kind: Star["kind"];
   toFace?: number;
-  /** Faces and the core: whether anything there reaches the core. */
-  reached: boolean;
   phase: StarPhase;
   gone: boolean;
   /** Left because the design changed, not because the view did. */
@@ -83,6 +81,7 @@ interface LiveLine {
   to: string;
   kind: LinkKind;
   count: number;
+  held?: number;
   phase: StarPhase;
   gone: boolean;
   alpha: number;
@@ -298,7 +297,7 @@ export class ConstellationScene {
     }
     for (const s of stars) {
       const at = { face: s.face, u: s.u, v: s.v, d: s.d };
-      const now = { at, label: s.label, weight: s.weight, phase: s.phase, toFace: s.toFace, reached: s.reached > 0, gone: false, lost: false, drift: 0 };
+      const now = { at, label: s.label, weight: s.weight, phase: s.phase, toFace: s.toFace, gone: false, lost: false, drift: 0 };
       const live = this.stars.get(s.id);
       if (live) {
         // Applied, it lights up. A discarded rewrite goes back to its old weight, so it doesn't.
@@ -325,7 +324,7 @@ export class ConstellationScene {
     links.forEach((l) => {
       linked.add(l.id);
       const live = this.lines.get(l.id);
-      const now = { from: l.from, to: l.to, kind: l.kind, count: l.through.length, phase: l.phase, gone: false };
+      const now = { from: l.from, to: l.to, kind: l.kind, count: l.through.length, held: l.held, phase: l.phase, gone: false };
       if (live) Object.assign(live, now);
       else if (this.lines.size < LINE_SLOTS) {
         this.lines.set(l.id, { ...now, alpha: 0, dash: l.phase === "solid" ? 0 : 1, focus: 1, seed: (this.lines.size * 0.37) % 1, shown: 0, bend: new THREE.Vector3() });
@@ -448,9 +447,9 @@ export class ConstellationScene {
       const a = this.stars.get(l.from);
       const b = this.stars.get(l.to);
       const inFocus = this.focus?.links.has(key) ?? false;
-      // A face none of whose elements reach the core hangs by a thread.
-      const loose = l.kind === "core" && a?.kind === "face" && !a.reached;
-      const rest = l.kind === "bridge" ? Math.min(0.75, 0.3 + l.count * 0.08) : l.kind === "core" && a?.kind === "face" ? (loose ? 0.3 : 0.95) : LINE_REST[l.kind] * (l.kind === "connector" || l.kind === "holds" ? hush : 1);
+      // Linked without a reason, it hangs by a thread; the more of it is held, the brighter.
+      const loose = l.held === 0;
+      const rest = l.kind === "bridge" ? Math.min(0.75, 0.3 + l.count * 0.08) : l.held !== undefined ? (loose ? 0.3 : 0.5 + 0.45 * l.held) : LINE_REST[l.kind] * (l.kind === "connector" || l.kind === "holds" ? hush : 1);
       const alpha = l.gone ? 0 : inFocus ? 0.95 : l.phase === "leaving" ? 0.25 : l.phase === "solid" ? rest : 0.85;
       l.alpha = ease(l.alpha, alpha, l.gone ? 6 : 4, step);
       l.dash = ease(l.dash, l.phase === "solid" && !loose ? 0 : 1, 4, step);

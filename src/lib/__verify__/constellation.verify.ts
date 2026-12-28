@@ -1,7 +1,12 @@
 // npx tsx src/lib/__verify__/constellation.verify.ts
 import { buildConstellation, conceptId, coreWeight, faceId, focusOn, CORE_ID, FOLD_AT, LOOSE, MAX_ELEMENT_STARS, type Constellation } from "@/lib/living-face/constellation";
 import { cameraMatrix, faceFacing, starPosition, wayTo } from "@/lib/living-face/face-space";
-import { askAboutLink, askAboutStar, linkText, starGlance, wayText } from "@/lib/living-face/glance";
+import { coreMoved, openingQuestions } from "@/lib/living-face/core-link";
+import { buildReflectionPrompt, readReflectionReply, readReflectionRequest } from "@/lib/ai/reflection";
+import { applyElementUpdates, canvasElementToYMap, yMapToCanvasElement } from "@/lib/yjs/element-serializers";
+import { elementMatchesFace } from "@/types/canvas-elements";
+import * as Y from "yjs";
+import { askAboutLink, askAboutStar, heldText, linkText, starGlance, wayText } from "@/lib/living-face/glance";
 import { nameOffset, placeNames, type NameSide } from "@/lib/living-face/names";
 import { CUBE_FACES, EDGE_ADJACENT_FACES, getRotationForFace, projectPoint } from "@/components/cxd/canvas/hypercube-geometry";
 import { createDefaultProject, type CXDProject } from "@/types/cxd-schema";
@@ -60,7 +65,7 @@ check("so does a connector to a card on another face", line(c, "a", faceId(SENSO
 check("faces with nothing in common are left out", !star(c, faceId(PLANES)) && c.stars.filter((s) => s.kind === "face").length === 2);
 check("the way to the core follows the connectors", star(c, "b").reach === 1 && star(c, "a").reach === 2 && star(c, "a").via.join() === "Note b,Why we do this" && star(c, "lone").reach === null, [star(c, "a"), star(c, "b")]);
 check("the line to the core is drawn from the last card on this face", !!line(c, "b", CORE_ID) && !line(c, "a", CORE_ID));
-check("counts are of this face", c.total === 6 && c.reached === 2 && star(c, CORE_ID).total === 6, [c.total, c.reached]);
+check("counts are of this face, and wiring alone holds nothing", c.total === 6 && c.held === 0 && star(c, CORE_ID).total === 6, [c.total, c.held]);
 check("nothing is proposed", c.stars.every((s) => s.phase === "solid") && c.links.every((l) => l.phase === "solid"));
 check("the same project always looks the same", JSON.stringify(open(base)) === JSON.stringify(c));
 check("titles only match whole words", !line(open(project([note("s", { noteTitle: "Storyboard, or br" })])), "s", conceptId("contextAndMeaning.story")));
@@ -68,8 +73,53 @@ const vr = open(project([note("v", { noteTitle: "VR headset", hypercubeTags: ["R
 check("planes are also known by their code, as written", !!line(vr, "v", conceptId("realityPlanes.VR")) && !line(vr, "w", conceptId("realityPlanes.VR")));
 const boarded = open(project([{ id: "bd", type: "board", childBoardId: "b1", title: "Sea", hypercubeTags: ["Meaning Architecture", "Core"] }, note("in", { boardId: "b1" })] as any[]));
 check("a board leads what is inside it to the core", star(boarded, "in").reach === 1 && line(boarded, "bd", "in")?.kind === "holds");
-const block = open(project([{ id: "eb", type: "experienceBlock", componentKey: "contextAndMeaning", title: "Meaning", hypercubeTags: ["Meaning Architecture"] }] as any[], [], { contextAndMeaning: { world: "Sea", story: "", magic: "" } }));
-check("an experience block is joined to the answers it shows", line(block, "eb", conceptId("contextAndMeaning.world"))?.kind === "shows" && block.links.length === 1, block.links);
+
+// ── Experience blocks are windows onto a face, not part of it ──
+const win = (id: string, componentKey: string, tag: string) => ({ id, type: "experienceBlock", componentKey, title: id, hypercubeTags: [tag] }) as any;
+const windows = project(
+  [win("Meaning", "contextAndMeaning", "Meaning Architecture"), win("Presence Types", "presenceTypes", "Presence Types"), win("Intention", "intentionCore", "Core"), note("m"), note("far")],
+  [{ id: "1", fromNodeId: "Presence Types", toNodeId: "m" }, { id: "2", fromNodeId: "m", toNodeId: "Intention" }, { id: "3", fromNodeId: "Meaning", toNodeId: "Presence Types" }],
+);
+const seen = open(windows);
+const PRESENCE = CUBE_FACES.findIndex((f) => f.id === "presence");
+check("a window is never a star, and never counted", elements(seen).map((s) => s.id).join() === "m,far" && seen.total === 2 && buildConstellation(windows).total === 2 && !elementMatchesFace(windows.canvasLayout!.elements![0], "Meaning Architecture", windows.canvasLayout!.elements!), elements(seen).map((s) => s.id));
+check("a connector to one still leads to its face", line(seen, "m", faceId(PRESENCE))?.kind === "face" && linkText(line(seen, "m", faceId(PRESENCE))!, seen.stars) === "Connected to Presence Types", seen.links);
+check("and to the core", star(seen, "m").bond === "linked" && star(seen, "m").reach === 1 && star(seen, "far").bond === "none");
+const closed = line(buildConstellation(windows), faceId(MEANING), faceId(PRESENCE));
+check("two windows joined to each other tie no faces together", closed?.through.map((t) => t.id).join() === "m", closed);
+
+// ── Held: the designer has said why ──
+const CORE_SAYS = "Stillness as a doorway";
+const because = (why: string, core = CORE_SAYS) => ({ coreLink: { why, core, at: "" } });
+const why = (over: Record<string, any>, p: CXDProject = base): CXDProject => ({ ...p, canvasLayout: { ...p.canvasLayout!, elements: p.canvasLayout!.elements!.map((e) => ({ ...e, ...over[e.id] })) } }) as CXDProject;
+const h = open(why({ lone: because("It is the only silence"), box: because("Each act slows them down") }));
+check("said why, it is held, with a line of its own", star(h, "lone").bond === "held" && star(h, "lone").why === "It is the only silence" && line(h, "lone", CORE_ID)?.held === 1 && linkText(line(h, "lone", CORE_ID)!, h.stars) === "“It is the only silence”");
+check("what a container is for covers what it holds", star(h, "kid").bond === "held" && star(h, "kid").coveredBy === "Acts" && !line(h, "kid", CORE_ID) && wayText(star(h, "kid")) === "Serves the core as part of Acts" && h.held === 3, [star(h, "kid"), h.held]);
+check("a tag to the core, or a connector, hangs by a thread", line(h, "b", CORE_ID)?.held === 0 && star(h, "b").bond === "linked" && star(h, "a").bond === "linked" && star(h, "both").bond === "none");
+check("what is left to reflect on: linked first, no containers' contents", h.toReflect.map((t) => t.id).join() === "b,a,both" || h.toReflect.map((t) => t.id).join() === "a,b,both", h.toReflect);
+check("closed, the line to the core shows how much is held", line(buildConstellation(why({ lone: because("x") })), faceId(MEANING), CORE_ID)?.held === 1 / 6 && heldText(6, 1) === "1 of 6 elements tied to the core in your words");
+const shifted = open(why({ lone: because("Loud on purpose", "Noise and collision in a crowd") }));
+check("when the core changes, it asks again, first", star(shifted, "lone").bond === "moved" && shifted.held === 0 && shifted.toReflect[0].id === "lone" && line(shifted, "lone", CORE_ID)?.held === 0);
+check("a typo in the core changes nothing", !coreMoved("Stillness as a doorway into the sea at night", "Stillness, as a doorway into the sea by night") && coreMoved("Stillness as a doorway", "Noise and collision") && !coreMoved("", ""));
+check("its first question says so", openingQuestions("x", "Lamp", MEANING, true)[0].includes("changed") && !openingQuestions("x", "Lamp", MEANING)[0].includes("changed"));
+const openers = CUBE_FACES.flatMap((_, i) => openingQuestions("lone", "Lamp", i));
+check("every opening is one question that names the element", openers.length === 30 && openers.every((q) => q.includes("“Lamp”") && q.endsWith("?") && q.split("?").length === 2), openers);
+const ydoc = new Y.Doc();
+const yEl = canvasElementToYMap(note("k", because("Kept")));
+ydoc.getMap("e").set("k", yEl);
+check("it is saved with the element", yMapToCanvasElement(yEl).coreLink?.why === "Kept");
+applyElementUpdates(yEl, because("Kept again") as any);
+check("and replaced as a whole", JSON.stringify(yMapToCanvasElement(yEl).coreLink) === JSON.stringify(because("Kept again").coreLink));
+
+// ── What the assistant may say back ──
+const talk = readReflectionRequest({ element: { title: "Brass lantern", type: "Card", text: "<b>A lamp that dims</b>" }, face: "Sensory Domains", core: CORE_SAYS, turns: [{ question: "What do you notice?", answer: "The light goes down when people breathe slowly, so they learn that being quiet changes the room" }, { question: "", answer: "x" }] })!;
+check("a request is bounded and cleaned", talk.turns.length === 1 && talk.element.text === "A lamp that dims" && buildReflectionPrompt(talk).includes(CORE_SAYS));
+check("nothing answered, or no core, is refused", !readReflectionRequest({ ...talk, turns: [] }) && !readReflectionRequest({ ...talk, core: " " }) && !readReflectionRequest(null) && !readReflectionRequest({ ...talk, turns: "x" }));
+const reply = (insight: string, question = "What happens to someone who can't be quiet?") => readReflectionReply({ insight, question }, talk);
+check("their own words come back", reply("When people breathe slowly the light goes down, so being quiet changes the room")?.insight.startsWith("When people") === true);
+check("someone else's idea does not", reply("The lantern symbolises transcendence and invites profound collective healing")?.insight === "" && reply("")?.insight === "");
+check("nor the core repeated back", reply("Stillness as a doorway")?.insight === "");
+check("an answer instead of a question is refused", reply("", "It could represent calm.") === null);
 
 // ── Focus ──
 const f = focusOn(c, "a")!;
@@ -77,16 +127,16 @@ check("pointing at a card lights its links and its whole way to the core", ["a",
 check("a lone card lights alone", focusOn(c, "lone")!.stars.size === 1);
 check("a name in common is not a way to the core", !focusOn(c, "both")!.links.has(`${conceptId("contextAndMeaning.magic")}|${CORE_ID}`) && !focusOn(c, "both")!.stars.has(CORE_ID));
 check("pointing at a line lights its two ends", focusOn(c, line(c, "a", "b")!.id)!.stars.size === 2);
-check("loose points at what doesn't reach the core", Array.from(focusOn(c, LOOSE)!.stars).sort().join() === "both,box,core,kid,lone");
+check("loose points at what has no reason yet", Array.from(focusOn(h, LOOSE)!.stars).sort().join() === "a,b,both,core");
 check("something that is gone has no focus", focusOn(c, "nope") === null);
 
 // ── Words ──
-check("a star says how it stands", starGlance(star(c, "b"), c) === "Card · 1 link · reaches the core" && wayText(star(c, "a")) === "Reaches the core through Note b, then Why we do this" && wayText(star(c, "lone")) === "Not connected to the core yet", [starGlance(star(c, "b"), c), wayText(star(c, "a"))]);
+check("a star says how it stands", starGlance(star(c, "b"), c) === "Card · 1 link · linked to the core, not why yet" && wayText(star(c, "a")) === "Linked to the core through Note b, then Why we do this, but not why yet" && wayText(star(c, "lone")) === "Not connected to the core yet", [starGlance(star(c, "b"), c), wayText(star(c, "a"))]);
 check("lines say what they stand for", linkText(line(c, "a", "b")!, c.stars) === "“leads to”" && linkText(line(c, "both", faceId(STATES))!, c.stars) === "Also part of State Mapping");
 const all = base.canvasLayout!.elements!;
 const asked = askAboutLink(line(c, "a", "b")!, c.stars, all);
 check("asking about a line tags both cards", asked.tags.map((t) => t.id).join() === "a,b" && asked.tags.every((t) => asked.text.includes(`@${t.label}`)), asked);
-check("asking to connect a loose card tags it", askAboutStar(star(c, "lone"), all, true).tags[0].id === "lone" && askAboutStar(star(c, "lone"), all, true).text.includes("serve our intention"));
+check("asking about a card tags it", askAboutStar(star(c, "lone"), all).tags[0].id === "lone");
 check("every star and line has words", c.links.every((l) => linkText(l, c.stars) && askAboutLink(l, c.stars, all).text) && c.stars.every((s) => starGlance(s, c) && askAboutStar(s, all).text));
 
 // ── Proposals ──
@@ -95,7 +145,7 @@ const proposed = { ...with1(note("new")), contextAndMeaning: { ...base.contextAn
 proposed.canvasLayout!.edges = [...base.canvasLayout!.edges!, { id: "n", fromNodeId: "new", toNodeId: "lone" }, { id: "n2", fromNodeId: "lone", toNodeId: "heart" }] as any;
 const g = open(base, proposed);
 check("a proposed element is a ghost, a proposed answer is changing", star(g, "new").phase === "ghost" && star(g, conceptId("contextAndMeaning.magic")).phase === "changing");
-check("so is what it would connect, and the reach it would bring", line(g, "new", "lone")?.phase === "ghost" && line(g, "lone", CORE_ID)?.phase === "ghost" && star(g, "new").reach === 2 && g.reached === 4, [g.reached, star(g, "new")]);
+check("so is what it would connect, and the reach it would bring", line(g, "new", "lone")?.phase === "ghost" && line(g, "lone", CORE_ID)?.phase === "ghost" && star(g, "new").reach === 2 && star(g, "new").bond === "linked" && !g.toReflect.some((t) => t.id === "new"), star(g, "new"));
 const same = (a: Constellation, b: Constellation) => elements(a).concat(a.stars.filter((s) => s.kind === "concept")).every((s) => { const n = star(b, s.id); return n && n.u === s.u && n.v === s.v && n.d === s.d; });
 check("nothing already there moves for a proposal", same(c, g));
 const applied = open(proposed);
@@ -128,7 +178,8 @@ check("closed, there are faces and concepts but no single elements", whole.stars
 const bridge = line(whole, faceId(MEANING), faceId(STATES));
 check("faces with an element in common are bridged", bridge?.kind === "bridge" && bridge.through[0].id === "both", whole.links);
 check("so are faces a connector joins", line(whole, faceId(MEANING), faceId(SENSORY))?.through[0].id === "a");
-check("each face knows how much of it reaches the core", star(whole, faceId(MEANING)).reached === 2 && star(whole, faceId(SENSORY)).reached === 1 && whole.total === 7 && whole.reached === 3, [star(whole, faceId(SENSORY)), whole.total, whole.reached]);
+const wholeHeld = buildConstellation(why({ box: because("Each act slows them down"), c: because("x") }));
+check("each face knows how much of it is held", star(wholeHeld, faceId(MEANING)).held === 2 && star(wholeHeld, faceId(SENSORY)).held === 1 && wholeHeld.total === 7 && wholeHeld.held === 3 && whole.held === 0, [wholeHeld.total, wholeHeld.held]);
 check("never more lines than pairs of faces and ways to the core", buildConstellation(project(Array.from({ length: 300 }, (_, i) => note(`n${i}`, { hypercubeTags: ["Meaning Architecture", "State Mapping", "Sensory Domains", "Presence Types", "Trait Mapping", "Reality Planes"] })))).links.length === 21);
 check("a whole cube has words too", whole.links.every((l) => linkText(l, whole.stars) && askAboutLink(l, whole.stars, all).text) && whole.stars.every((s) => starGlance(s, whole)));
 const staged = project([], [], { experienceFlowStages: [{ id: "s1", name: "Peak", narrativeNotes: "", sensoryDomains: { visual: 90, auditory: 0, olfactory: 0, gustatory: 0, haptic: 0 } }] as any });

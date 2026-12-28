@@ -7,32 +7,38 @@ import { CORE_ID, type Constellation, type Star, type StarLink } from "./constel
 
 const things = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** Said of a face, or of the core: how much of what is there leads to the core. */
-export function reachText(total: number, reached: number): string {
+/** Said of a face, or of the core: how much of what is there has a reason to be. */
+export function heldText(total: number, held: number): string {
   if (total === 0) return "Nothing tagged yet";
-  if (reached === 0) return total === 1 ? "1 element, not connected to the core yet" : `${total} elements, none connected to the core yet`;
-  return `${reached} of ${things(total, "element")} ${reached === 1 ? "reaches" : "reach"} the core`;
+  if (held === 0) return total === 1 ? "1 element, not tied to the core in your words yet" : `${total} elements, none tied to the core in your words yet`;
+  return `${held} of ${things(total, "element")} tied to the core in your words`;
 }
 
-/** How one element gets to the core. */
+/** How one element stands to the core. */
 export function wayText(star: Star): string {
+  if (star.bond === "moved") return "The core has changed since you wrote this";
+  if (star.bond === "held") return star.coveredBy ? `Serves the core as part of ${star.coveredBy}` : "Serves the core";
   if (star.reach === null) return "Not connected to the core yet";
-  if (star.reach === 0) return "Part of the core";
-  return `Reaches the core through ${star.via.slice(0, 2).join(", then ")}${star.reach > 2 ? ` and ${star.reach - 2} more` : ""}`;
+  if (star.reach === 0) return "Tagged to the core, but not why yet";
+  return `Linked to the core through ${star.via.slice(0, 2).join(", then ")}${star.reach > 2 ? ` and ${star.reach - 2} more` : ""}, but not why yet`;
 }
+
+const BOND: Record<Star["bond"], string> = {
+  none: "not connected to the core", linked: "linked to the core, not why yet", held: "serves the core", moved: "the core has changed since",
+};
 
 /** One line under the name while a star is pointed at. */
 export function starGlance(star: Star, { face, links }: Constellation): string {
   if (star.kind === "concept") return star.excerpt.length > 70 ? `${star.excerpt.slice(0, 69).trimEnd()}…` : star.excerpt;
-  if (star.kind === "core") return reachText(star.total, star.reached);
+  if (star.kind === "core") return heldText(star.total, star.held);
   if (star.kind === "face") {
-    return face === null ? reachText(star.total, star.reached) : `${things(star.total, "connection")} from here`;
+    return face === null ? heldText(star.total, star.held) : `${things(star.total, "connection")} from here`;
   }
   const joined = links.filter((l) => (l.from === star.id || l.to === star.id) && (l.kind === "connector" || l.kind === "holds")).length;
   const parts = [star.type];
   if (star.holds.length > 0) parts.push(`holds ${star.holds.length}`);
   if (joined > 0) parts.push(things(joined, "link"));
-  parts.push(star.reach === null ? "not connected to the core" : star.reach === 0 ? "part of the core" : "reaches the core");
+  parts.push(BOND[star.bond]);
   return parts.join(" · ");
 }
 
@@ -46,13 +52,14 @@ export function linkText(link: StarLink, stars: Star[]): string {
     switch (link.kind) {
       case "connector": return link.label ? `“${link.label}”` : "Connected on your canvas";
       case "holds": return `${from.label} holds ${to.label}`;
-      case "shows": return `${from.label} shows this answer on your canvas`;
       case "names": return `Named after ${to.label}`;
       case "core":
-        if (from.kind === "face") return reachText(from.total, from.reached);
-        return from.kind === "concept" ? "This answer serves your intention" : wayText(from);
+        if (from.kind === "face") return heldText(from.total, from.held);
+        if (from.kind === "concept") return "Written around the same intention";
+        return from.why && !from.coveredBy ? `“${from.why}”` : wayText(from);
       case "face":
-        return link.through.some((t) => t.id === from.id) ? `Also part of ${to.label}` : `Connected to ${link.through[0].label} on ${to.label}`;
+        if (link.through.some((t) => t.id === from.id)) return `Also part of ${to.label}`;
+        return link.through[0].label === to.label ? `Connected to ${to.label}` : `Connected to ${link.through[0].label} on ${to.label}`;
       case "bridge": return `${things(link.through.length, "element")} ${link.through.length === 1 ? "ties" : "tie"} these faces together`;
     }
   })();
@@ -77,16 +84,13 @@ function draft(elements: CanvasElement[], write: (name: (id: string) => string) 
   return { text, tags };
 }
 
-/** `connect` asks for a way to the core instead of opening a conversation. */
-export function askAboutStar(star: Star, elements: CanvasElement[], connect = false): AssistantDraft {
+export function askAboutStar(star: Star, elements: CanvasElement[]): AssistantDraft {
   if (star.kind === "concept") {
     return { tags: [], text: star.weight === 0 ? `Help me decide on ${star.label} for this experience. ` : `How could our ${star.label} answer serve the intention better? ` };
   }
   if (star.kind === "core") return { tags: [], text: "What in this design doesn't serve our intention yet? " };
   if (star.kind === "face") return { tags: [], text: `What should ${star.label} add to this experience? ` };
-  return draft(elements, (name) =>
-    connect ? `How could ${name(star.id)} serve our intention? Suggest what it should connect to. ` : `About ${name(star.id)}: `,
-  );
+  return draft(elements, (name) => `About ${name(star.id)}: `);
 }
 
 export function askAboutLink(link: StarLink, stars: Star[], elements: CanvasElement[]): AssistantDraft {

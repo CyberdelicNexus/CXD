@@ -419,6 +419,7 @@ export function buildCanvasInventory(
     height: Math.round(el.height),
     ...(el.containerId ? { containerId: el.containerId } : {}),
     ...(el.hypercubeTags && el.hypercubeTags.length > 0 ? { tags: el.hypercubeTags as string[] } : {}),
+    ...(el.coreLink?.why ? { servesCore: el.coreLink.why } : {}),
     ...(selectedSet.has(el.id) ? { selected: true } : {}),
     ...(taskSummary(el) ? { task: taskSummary(el) } : {}),
   }));

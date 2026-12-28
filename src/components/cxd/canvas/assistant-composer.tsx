@@ -6,6 +6,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AtSign, CheckSquare, Folder, Image as ImageIcon, Link2, Send, Square, StickyNote, Table2, Type, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { addSpoken, useDictation } from "@/hooks/use-dictation";
 import { useCXDStore } from "@/store/cxd-store";
 import type { CanvasElement } from "@/types/canvas-elements";
 import {
@@ -13,6 +14,7 @@ import {
   type ElementTag,
 } from "@/lib/ai/assistant-tags";
 import { getElementTitle } from "@/utils/ai-context-aggregator";
+import { DictationButton, DictationStatus } from "./dictation";
 
 const MAX_HEIGHT_PX = 168;
 
@@ -96,6 +98,13 @@ export function AssistantComposer({
     if (live.length !== tags.length || nextTags !== tags) onTagsChange(live);
   };
 
+  const dictation = useDictation((phrase) => change(addSpoken(value, phrase)));
+  const submit = () => {
+    if (busy) return;
+    dictation.stop();
+    onSubmit();
+  };
+
   const updateQuery = (el: HTMLTextAreaElement) => {
     const next = canTag && tags.length < MAX_TAGS && el.selectionStart === el.selectionEnd ? findTagQuery(el.value, el.selectionStart) : null;
     // The caret resting right after a finished tag is not a new search.
@@ -165,7 +174,7 @@ export function AssistantComposer({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (!busy) onSubmit();
+      submit();
     }
   };
 
@@ -253,7 +262,7 @@ export function AssistantComposer({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy) onSubmit();
+          submit();
         }}
         className="flex items-end gap-2"
       >
@@ -290,6 +299,7 @@ export function AssistantComposer({
             <AtSign className="h-4 w-4" />
           </button>
         )}
+        <DictationButton dictation={dictation} className="mb-px" />
         <button
           type="submit"
           disabled={!canSend}
@@ -303,6 +313,7 @@ export function AssistantComposer({
           <Send className="h-4 w-4" />
         </button>
       </form>
+      <DictationStatus dictation={dictation} className="mt-1.5" />
       <p className={cn("mt-1 text-[11px] transition-colors", focused ? "text-muted-foreground" : "text-muted-foreground/60")}>
         {canTag ? "@ to tag an element · Shift+Enter for a new line" : "Shift+Enter for a new line"}
       </p>
