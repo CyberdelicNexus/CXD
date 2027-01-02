@@ -3,7 +3,9 @@
 
 import { tagLabel, type ElementTag } from "@/lib/ai/assistant-tags";
 import type { CanvasElement } from "@/types/canvas-elements";
-import { CORE_ID, type Constellation, type Star, type StarLink } from "./constellation";
+import { CUBE_FACES } from "@/components/cxd/canvas/hypercube-geometry";
+import { CORE_ID, type Constellation, type CoreSupport, type Star, type StarLink } from "./constellation";
+import type { FacePair } from "./face-pairs";
 
 const things = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -12,6 +14,18 @@ export function heldText(total: number, held: number): string {
   if (total === 0) return "Nothing tagged yet";
   if (held === 0) return total === 1 ? "1 element, not tied to the core in your words yet" : `${total} elements, none tied to the core in your words yet`;
   return `${held} of ${things(total, "element")} tied to the core in your words`;
+}
+
+const listed = (names: string[], last: "and" | "or") => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${last} ${names[names.length - 1]}`);
+
+/** What one more reason would do, or has just done, for the core: said of the face it stands on. */
+export function supportText({ faces, total, held }: CoreSupport, face: number, kept: boolean): string {
+  const here = faces[face];
+  const name = CUBE_FACES[face].shortLabel;
+  if (!kept) return here.held === 0 ? `Nothing on ${name} says how it serves your core yet. This would be the first.` : `${here.held} of ${here.total} on ${name} say how they serve your core.`;
+  const bare = faces.flatMap((f, i) => (f.total > 0 && f.held === 0 ? [CUBE_FACES[i].shortLabel] : []));
+  const start = here.held === 1 ? `The first on ${name}. ` : "";
+  return `${start}${held} of ${things(total, "element")} now ${held === 1 ? "holds" : "hold"} your core${bare.length > 0 ? `, none yet from ${listed(bare, "or")}` : ""}.`;
 }
 
 /** How one element stands to the core. */
@@ -32,7 +46,7 @@ export function starGlance(star: Star, { face, links }: Constellation): string {
   if (star.kind === "concept") return star.excerpt.length > 70 ? `${star.excerpt.slice(0, 69).trimEnd()}…` : star.excerpt;
   if (star.kind === "core") return heldText(star.total, star.held);
   if (star.kind === "face") {
-    return face === null ? heldText(star.total, star.held) : `${things(star.total, "connection")} from here`;
+    return face === null ? heldText(star.total, star.held) : `${things(star.total, "connection")} from here. Click to see them`;
   }
   const joined = links.filter((l) => (l.from === star.id || l.to === star.id) && (l.kind === "connector" || l.kind === "holds")).length;
   const parts = [star.type];
@@ -103,4 +117,11 @@ export function askAboutLink(link: StarLink, stars: Star[], elements: CanvasElem
   if (to.kind === "element") return draft(elements, (name) => `How does ${name(from.id)} shape ${name(to.id)}, and will people feel that connection? `);
   if (to.kind === "core") return draft(elements, (name) => `How well does ${name(from.id)} carry our intention? `);
   return draft(elements, (name) => `What does ${name(from.id)} do for ${to.label}? `);
+}
+
+/** Where the assistant can take over from the designer's own thinking about two faces. */
+export function askAboutPair([a, b]: FacePair, shared: Star["holds"], elements: CanvasElement[]): AssistantDraft {
+  const [one, other] = [CUBE_FACES[a].label, CUBE_FACES[b].label];
+  if (shared.length === 0) return { tags: [], text: `Nothing ties ${one} to ${other} yet. What in this design could? ` };
+  return draft(elements, (name) => `Where do ${one} and ${other} pull against each other here, through ${shared.slice(0, 3).map((t) => name(t.id)).join(", ")}? `);
 }

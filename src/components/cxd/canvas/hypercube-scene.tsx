@@ -52,8 +52,12 @@ interface HypercubeSceneProps {
   rotationStore: RotationStore;
   position: { scale: number; x: string; y: string };
   dockMs: number;
-  interactionMode: "default" | "explore";
+  /** Nothing is open: edges show what their two faces share, and every face in sight can be named. */
+  atHome: boolean;
+  named: boolean;
   previewFace: number | null;
+  /** Under the pointer. */
+  hoveredEdge: number | null;
   focusedFaceIndex: number | null;
   isCoreSelected: boolean;
   selectedEdgeIndex: number | null;
@@ -63,15 +67,16 @@ interface HypercubeSceneProps {
   litFaces: string[];
   /** The 3D layer is there: an open face's glass is clear so what is inside shows. */
   glass: boolean;
-  onSelectEdge: (index: number) => void;
 }
 
 export const HypercubeScene = React.memo(function HypercubeScene({
   rotationStore,
   position: cubePosition,
   dockMs,
-  interactionMode,
+  atHome,
+  named,
   previewFace,
+  hoveredEdge,
   focusedFaceIndex,
   isCoreSelected,
   selectedEdgeIndex,
@@ -79,7 +84,6 @@ export const HypercubeScene = React.memo(function HypercubeScene({
   faceVisuals,
   litFaces,
   glass,
-  onSelectEdge: selectEdge,
 }: HypercubeSceneProps) {
   const rotation = useSyncExternalStore(rotationStore.subscribe, rotationStore.get, rotationStore.get);
   const outerCorners = useMemo(() => projectCorners(OUTER_SIZE, rotation), [rotation]);
@@ -102,7 +106,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
   // camera (same normal-z convention as getFrontFaceFromRotation). Memoized per
   // frame here rather than inline so the six transforms are computed once.
   const perspectiveFaceLabels = useMemo(() => {
-    if (interactionMode !== "explore" && previewFace === null) return [];
+    if (!named && previewFace === null) return [];
     const rx = (rotation.x * Math.PI) / 180;
     const ry = (rotation.y * Math.PI) / 180;
     const sinRx = Math.sin(rx), cosRx = Math.cos(rx);
@@ -167,9 +171,9 @@ export const HypercubeScene = React.memo(function HypercubeScene({
       };
     })
       .filter((l) => l.opacity > 0.02)
-      // Hover preview labels only the face being previewed.
-      .filter((l) => interactionMode === "explore" || l.faceIndex === previewFace);
-  }, [interactionMode, previewFace, outerCorners, rotation.x, rotation.y]);
+      // From the rail, only the face being pointed at.
+      .filter((l) => named || l.faceIndex === previewFace);
+  }, [named, previewFace, outerCorners, rotation.x, rotation.y]);
 
   return (
     <svg
@@ -255,7 +259,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
         {/* Geometric Resonance: per-edge gradients that blend the two
             adjacent faces' tints along the edge (userSpaceOnUse follows the
             projected endpoints, so the blend rotates with the cube). */}
-        {interactionMode === "explore" &&
+        {atHome &&
           resonance.edges.map((edge, idx) => {
             if (edge.count <= 0) return null;
             const [ci, cj] = CUBE_EDGE_CORNERS[idx];
@@ -338,15 +342,12 @@ export const HypercubeScene = React.memo(function HypercubeScene({
           faceHue = 320; // Top face - Meaning Architecture
         else if (midPoint.y > 50) faceHue = 195; // Bottom face - Presence
 
-        // ── Geometric Resonance overlay (Explore mode only) ──
+        // ── What the two faces share, while nothing is open ──
         // The edge's stroke encodes the relationship between its two faces:
         //  • resonance > 0 → glows in the blended tint, thicker/brighter with count
-        //  • resonance = 0 but both faces populated → faint dashed "unexamined
-        //    relationship" hint
-        //  • either face empty → plain wireframe (unchanged)
-        const exploring = interactionMode === "explore";
+        //  • nothing shared → plain wireframe
         const edge = resonance.edges[idx];
-        const isSelectedEdge = exploring && selectedEdgeIndex === idx;
+        const isSelectedEdge = selectedEdgeIndex === idx || hoveredEdge === idx;
 
         // Defaults preserve the original wireframe appearance.
         let stroke = `hsl(${faceHue} 30% 50%)`;
@@ -357,33 +358,26 @@ export const HypercubeScene = React.memo(function HypercubeScene({
         const developed = Math.max(
           ...EDGE_ADJACENT_FACES[idx].map((f) => faceVisuals[CUBE_FACES[f].id].completion),
         );
-        let opacity =
-          exploring && focusedFaceIndex !== null ? 0.4 : developed === 0 ? 0.28 : 0.5 + developed * 0.4;
-        if (!exploring && developed === 0) {
+        let opacity = developed === 0 ? 0.28 : 0.5 + developed * 0.4;
+        if (developed === 0) {
           strokeWidth = 1.5;
           dash = "4 8";
         }
 
-        if (exploring && edge) {
-          if (edge.count > 0) {
-            const ratio =
-              resonance.maxCount > 0 ? edge.count / resonance.maxCount : 0;
-            stroke = `url(#edgeGrad-${idx})`;
-            // Restrained ramp — v1 (3 + 4.5·ratio at 0.95 opacity) bloomed
-            // too hard; the edge should read, not shout.
-            strokeWidth = 2.5 + ratio * 3;
-            opacity = 0.45 + ratio * 0.3;
-            filterId = "glow-bloom";
-          } else if (edge.bothNonEmpty) {
-            stroke = `hsl(${Math.round(edge.hue)} 55% 62%)`;
-            strokeWidth = 2;
-            dash = "3 7";
-            opacity = 0.32;
-          }
+        if (atHome && edge.count > 0) {
+          const ratio = resonance.maxCount > 0 ? edge.count / resonance.maxCount : 0;
+          stroke = `url(#edgeGrad-${idx})`;
+          // Restrained: the edge should read, not shout.
+          strokeWidth = 2.5 + ratio * 3;
+          opacity = 0.5 + ratio * 0.35;
+          dash = undefined;
+          filterId = "glow-bloom";
         }
         if (isSelectedEdge) {
+          stroke = `hsl(${Math.round(edge.hue)} 75% 78%)`;
           opacity = 1;
-          strokeWidth += 2;
+          strokeWidth += 2.5;
+          dash = undefined;
           filterId = "glow-bloom";
         }
 
@@ -405,23 +399,6 @@ export const HypercubeScene = React.memo(function HypercubeScene({
                   "opacity 0.5s ease, stroke-width 0.3s ease",
               }}
             />
-            {exploring && (
-              // Invisible fat hit-target so the thin edge is easy to click.
-              <line
-                x1={outerCorners[i].x}
-                y1={outerCorners[i].y}
-                x2={outerCorners[j].x}
-                y2={outerCorners[j].y}
-                stroke="transparent"
-                strokeWidth={16}
-                strokeLinecap="round"
-                style={{ cursor: "pointer", pointerEvents: "stroke" }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  selectEdge(idx);
-                }}
-              />
-            )}
           </g>
         );
       })}
@@ -453,9 +430,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
         else if (midPoint.y > 20) faceHue = 195;
 
         // Make inner cube more visible in minimap mode or when face is selected
-        const isMinimapMode =
-          (focusedFaceIndex !== null || isCoreSelected) &&
-          interactionMode === "default";
+        const isMinimapMode = focusedFaceIndex !== null || isCoreSelected;
 
         // Enhanced visibility when a face is selected (shows inner cube outline)
         const isHighlighted = isCoreSelected || hasFaceSelected;
@@ -500,13 +475,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
           strokeWidth="1.5"
           strokeLinecap="round"
           filter="url(#glow-stable)"
-          opacity={
-            interactionMode === "explore" && focusedFaceIndex !== null
-              ? 0.3
-              : lookingIn
-                ? 0.16
-                : 0.6
-          }
+          opacity={lookingIn ? 0.16 : 0.6}
           style={{ transition: "opacity 0.5s ease" }}
         />
       ))}
@@ -515,8 +484,6 @@ export const HypercubeScene = React.memo(function HypercubeScene({
       {outerCorners.map((c, i) => {
         // Nearer corners (smaller z) read brighter; scale radius + opacity by depth
         const depth = Math.max(0, Math.min(1, 1 - (c.z + 200) / 400));
-        const dim =
-          interactionMode === "explore" && focusedFaceIndex !== null ? 0.45 : 1;
         return (
           <circle
             key={`vertex-${i}`}
@@ -524,7 +491,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
             cy={c.y}
             r={2 + depth * 2.4}
             fill="url(#vertex-spark)"
-            opacity={(0.45 + depth * 0.5) * dim}
+            opacity={0.45 + depth * 0.5}
             filter="url(#glow-vertex)"
             className="vertex-twinkle"
             style={{ transition: "opacity 0.5s ease" }}
@@ -554,13 +521,10 @@ export const HypercubeScene = React.memo(function HypercubeScene({
           const isFrontFace = currentFrontFaceIndex === faceIndex;
           // A face is "focused" if it's selected in the UI
           const isFocused = focusedFaceIndex === faceIndex;
-          // Edge Resonance: both faces adjacent to the selected edge get a
-          // subtle fill tint so the "opened book" reads as one relationship.
-          const isEdgeAdjacent =
-            interactionMode === "explore" &&
-            selectedEdgeIndex !== null &&
-            (EDGE_ADJACENT_FACES[selectedEdgeIndex][0] === faceIndex ||
-              EDGE_ADJACENT_FACES[selectedEdgeIndex][1] === faceIndex);
+          // Both faces of the edge being looked at get a subtle tint, so the
+          // "opened book" reads as one relationship.
+          const lookedAt = selectedEdgeIndex ?? hoveredEdge;
+          const isEdgeAdjacent = focusedFaceIndex === null && lookedAt !== null && EDGE_ADJACENT_FACES[lookedAt].includes(faceIndex);
           // Dim non-front faces when we have a focused face
           const isPreview = previewFace === faceIndex;
           const isLit = litFaces.includes(face.id);
@@ -572,7 +536,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
           const isActive =
             !isCoreSelected && focusedFaceIndex !== null
               ? isFrontFace
-              : isPreview && isFrontFace;
+              : isPreview;
 
           // Corner indices for this face (shared with the depth sort above)
           const faceCorners = FACE_CORNER_INDICES[faceIndex].map((i) => outerCorners[i]);
@@ -603,7 +567,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
 
           // Depth: near faces (small centerZ) read solid & glassy, far faces fade.
           const depthFactor = Math.max(0.28, 1 - (centerZ + 200) / 400);
-          const isGlass = glass && interactionMode === "default" && (isFocused || isLit);
+          const isGlass = glass && (isFocused || isLit);
           const faceOpacity = isGlass
             ? 0.12
             : isActive
@@ -667,7 +631,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
           );
         })}
 
-      {/* Explore mode: re-draw the FULL hypercube frame ON TOP of the
+      {/* Turning it, or pointing at a face: re-draw the FULL hypercube frame ON TOP of the
           (translucent) face planes so nothing gets occluded by the near
           face at any angle. Two parts, each covering every element so none
           can silently drop out:
@@ -675,7 +639,7 @@ export const HypercubeScene = React.memo(function HypercubeScene({
               that otherwise wash out against the bright near-face center
             • all 8 inner→outer connecting struts, so the hypercube reads
               as one nested figure while the perspective labels are shown. */}
-      {(interactionMode === "explore" || previewFace !== null || (litFaces.length > 0 && focusedFaceIndex === null && !lookingIn)) && (
+      {(named || previewFace !== null || (litFaces.length > 0 && focusedFaceIndex === null && !lookingIn)) && (
         <g style={{ pointerEvents: "none" }}>
           {/* One filter on the group, not per line: a perfectly horizontal or
               vertical line (a face turned straight on) has a zero-size bounding

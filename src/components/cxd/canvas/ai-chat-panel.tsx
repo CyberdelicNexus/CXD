@@ -217,7 +217,8 @@ interface AIChatPanelProps {
   changeRequest?: AssistantChangeRequest;
   onChangeRequestTaken?: () => void;
   /** A message started elsewhere on the screen, put in the box to finish and send. */
-  draft?: AssistantDraft & { id: string };
+  /** `send`: already asked elsewhere, so it goes out as soon as the conversation is here. */
+  draft?: AssistantDraft & { id: string; send?: boolean };
   onDraftTaken?: () => void;
 }
 
@@ -348,8 +349,14 @@ export function AIChatPanel({
   }, [projectId, faceKey]);
 
   const lastDraftRef = useRef("");
+  const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => {
     if (!draft) return;
+    if (draft.send) {
+      setAsked(draft.text);
+      onDraftTaken?.();
+      return;
+    }
     // Someone's own words stay; an earlier draft left as it was makes way.
     const own = input.trim() && input !== lastDraftRef.current;
     setInput(own ? `${input.trimEnd()} ${draft.text}` : draft.text);
@@ -752,6 +759,13 @@ export function AIChatPanel({
     },
     [isStreaming, ops, canvasOps, actMode, routeCanvasText, say],
   );
+
+  // Earlier messages replace the list when they arrive, so nothing is sent before.
+  useEffect(() => {
+    if (asked === null || isLoadingHistory) return;
+    setAsked(null);
+    submitPrompt(asked);
+  }, [asked, isLoadingHistory, submitPrompt]);
 
   const handleNewSession = useCallback(async () => {
     setShowNewSessionConfirm(false);

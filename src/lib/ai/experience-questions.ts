@@ -3,11 +3,11 @@
 // The System Insights panel's "generate questions" reads the ENTIRE design
 // (intention, desired change, and the tagged element content across all seven
 // Hypercube faces) and returns a small set of generative questions addressed
-// TO the designer. Like the Edge Resonance feature, this is reflective friction:
+// TO the designer. Like Find connections, this is reflective friction:
 // the questions provoke the designer's own insight, they are never answers. The
 // server validates the model output before it reaches the client (arrays
 // clamped, strings trimmed/truncated, em dashes stripped) exactly like
-// edge-insight and tag-suggestion.
+// reflection and tag-suggestion.
 
 import { z } from 'zod';
 

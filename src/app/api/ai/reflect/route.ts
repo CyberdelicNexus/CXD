@@ -5,7 +5,7 @@ import { assistantModel } from "@/lib/ai/provider-registry";
 import { openAIGate, aiFailureResponse, type AIGate } from "@/lib/ai/ai-gate";
 import { creditCostFor } from "@/lib/ai-credit-config";
 import {
-  REFLECTION_SYSTEM_PROMPT, buildReflectionPrompt, readReflectionReply, readReflectionRequest, reflectionSchema,
+  reflectionSystemPrompt, buildReflectionPrompt, readReflectionReply, readReflectionRequest, reflectionSchema,
 } from "@/lib/ai/reflection";
 
 export const maxDuration = 60;
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     try {
       result = await generateObject({
         model,
-        system: REFLECTION_SYSTEM_PROMPT,
+        system: reflectionSystemPrompt(reflection),
         prompt: buildReflectionPrompt(reflection),
         schema: reflectionSchema,
         maxOutputTokens: maxTokens,

@@ -1003,25 +1003,23 @@ const docSections: DocSection[] = [
         </div>
 
         <div>
-          <h2 className="text-2xl font-semibold mb-3 text-white">Two Interaction Modes</h2>
+          <h2 className="text-2xl font-semibold mb-3 text-white">Moving Around</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-4 rounded-lg bg-violet-500/10 border border-violet-500/20">
-              <h3 className="font-semibold text-white mb-2">Default Mode (Sensemaking)</h3>
+              <h3 className="font-semibold text-white mb-2">The Cube</h3>
               <ul className="text-sm text-white/60 space-y-2">
-                <li>• Cube auto-rotates slowly for ambient viewing</li>
-                <li>• The line under the cube suggests one next step. <strong className="text-white">Work on it</strong> opens that face with a request you can edit before sending</li>
-                <li>• Click a <strong className="text-white">face button</strong> on the left to turn that face to the front and open the assistant beside it</li>
-                <li>• The button under the cube lists the elements tagged to that face</li>
-                <li>• Use <strong className="text-white">arrow keys</strong> to navigate between faces</li>
+                <li>• <strong className="text-white">Drag</strong> to turn it and <strong className="text-white">scroll</strong> to zoom, right away</li>
+                <li>• <strong className="text-white">Click a face</strong> to open it, on the cube or in the list on the left. Pointing at a name in the list turns the cube to that face</li>
+                <li>• <strong className="text-white">Click an edge</strong> to see how its two faces shape each other</li>
+                <li>• With a face open, the <strong className="text-white">names around it</strong> lead to its neighbours</li>
               </ul>
             </div>
             <div className="p-4 rounded-lg bg-amber-500/10 border border-amber-500/20">
-              <h3 className="font-semibold text-white mb-2">Exploration Mode</h3>
+              <h3 className="font-semibold text-white mb-2">Around It</h3>
               <ul className="text-sm text-white/60 space-y-2">
-                <li>• Click "Explore" button to enable</li>
-                <li>• <strong className="text-white">Click and drag</strong> to freely rotate the cube</li>
-                <li>• <strong className="text-white">Scroll</strong> to zoom in/out (50%-250%)</li>
-                <li>• Press <strong className="text-white">Esc</strong> or "Exit" to return to default</li>
+                <li>• <strong className="text-white">Stages</strong> run along the top, with how much of each is designed. With a face open, the bars show that face only</li>
+                <li>• <strong className="text-white">Suggestions</strong> under the cube are good places to start. A request opens in the assistant for you to edit before sending</li>
+                <li>• <strong className="text-white">Ask</strong> the assistant from the box under the cube. The conversation opens beside it</li>
               </ul>
             </div>
           </div>
@@ -1118,10 +1116,10 @@ const docSections: DocSection[] = [
         </div>
 
         <div>
-          <h2 className="text-2xl font-semibold mb-3 text-white">Find Connections to the Core</h2>
+          <h2 className="text-2xl font-semibold mb-3 text-white">Find Connections</h2>
           <p className="text-white/60 mb-4 leading-relaxed">
             A tag or a connector links an element to the core, but it doesn't say why. Open a face, choose Find connections, and answer one question at a time.
-            The assistant only asks: the reasons are yours.
+            You see the whole element, your core, and what your answer adds to it. The assistant only asks: the reasons are yours.
           </p>
           <ul className="space-y-3 text-white/60">
             <li className="flex items-start gap-3">
@@ -1131,6 +1129,14 @@ const docSections: DocSection[] = [
             <li className="flex items-start gap-3">
               <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />
               <span><strong className="text-white">That's why</strong> — When you have found it, edit your words and keep them. The dashed line to the core turns solid, and the element shows your reason</span>
+            </li>
+            <li className="flex items-start gap-3">
+              <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />
+              <span><strong className="text-white">What it adds</strong> — A ring counts the elements that hold your core up, one arc per face. Open the Core and read them all together from the reasons button under the cube</span>
+            </li>
+            <li className="flex items-start gap-3">
+              <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />
+              <span><strong className="text-white">Between two faces</strong> — Click an edge of the cube to see what the two faces share and think about how they meet. What you keep becomes a card on both, in your Canvas Inbox</span>
             </li>
             <li className="flex items-start gap-3">
               <div className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-2 flex-shrink-0" />

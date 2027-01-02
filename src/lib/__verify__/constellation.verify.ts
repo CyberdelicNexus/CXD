@@ -1,12 +1,14 @@
 // npx tsx src/lib/__verify__/constellation.verify.ts
-import { buildConstellation, conceptId, coreWeight, faceId, focusOn, CORE_ID, FOLD_AT, LOOSE, MAX_ELEMENT_STARS, type Constellation } from "@/lib/living-face/constellation";
+import { buildConstellation, conceptId, readSupport, coreWeight, faceId, focusOn, CORE_ID, FOLD_AT, LOOSE, MAX_ELEMENT_STARS, type Constellation } from "@/lib/living-face/constellation";
 import { cameraMatrix, faceFacing, starPosition, wayTo } from "@/lib/living-face/face-space";
 import { coreMoved, openingQuestions } from "@/lib/living-face/core-link";
-import { buildReflectionPrompt, readReflectionReply, readReflectionRequest } from "@/lib/ai/reflection";
+import { buildReflectionPrompt, readReflectionReply, readReflectionRequest, reflectionSystemPrompt } from "@/lib/ai/reflection";
 import { applyElementUpdates, canvasElementToYMap, yMapToCanvasElement } from "@/lib/yjs/element-serializers";
 import { elementMatchesFace } from "@/types/canvas-elements";
 import * as Y from "yjs";
-import { askAboutLink, askAboutStar, heldText, linkText, starGlance, wayText } from "@/lib/living-face/glance";
+import { elementName, elementSays } from "@/lib/living-face/element-says";
+import { pairKey, pairQuestions, relationOf, weakestPair } from "@/lib/living-face/face-pairs";
+import { askAboutLink, askAboutPair, askAboutStar, heldText, linkText, starGlance, supportText, wayText } from "@/lib/living-face/glance";
 import { nameOffset, placeNames, type NameSide } from "@/lib/living-face/names";
 import { CUBE_FACES, EDGE_ADJACENT_FACES, getRotationForFace, projectPoint } from "@/components/cxd/canvas/hypercube-geometry";
 import { createDefaultProject, type CXDProject } from "@/types/cxd-schema";
@@ -101,15 +103,42 @@ check("closed, the line to the core shows how much is held", line(buildConstella
 const shifted = open(why({ lone: because("Loud on purpose", "Noise and collision in a crowd") }));
 check("when the core changes, it asks again, first", star(shifted, "lone").bond === "moved" && shifted.held === 0 && shifted.toReflect[0].id === "lone" && line(shifted, "lone", CORE_ID)?.held === 0);
 check("a typo in the core changes nothing", !coreMoved("Stillness as a doorway into the sea at night", "Stillness, as a doorway into the sea by night") && coreMoved("Stillness as a doorway", "Noise and collision") && !coreMoved("", ""));
-check("its first question says so", openingQuestions("x", "Lamp", MEANING, true)[0].includes("changed") && !openingQuestions("x", "Lamp", MEANING)[0].includes("changed"));
-const openers = CUBE_FACES.flatMap((_, i) => openingQuestions("lone", "Lamp", i));
-check("every opening is one question that names the element", openers.length === 30 && openers.every((q) => q.includes("“Lamp”") && q.endsWith("?") && q.split("?").length === 2), openers);
+check("its first question says so", openingQuestions("x", MEANING, true)[0].includes("changed") && !openingQuestions("x", MEANING)[0].includes("changed"));
+const openers = CUBE_FACES.flatMap((_, i) => openingQuestions("lone", i));
+check("every opening is one short question, with no name cut to fit", openers.length === 30 && openers.every((q) => !/[“…]/.test(q) && q.length < 90 && q.endsWith("?") && q.split("?").length === 2), openers);
+check("two elements don't open with the same question", new Set(["a", "b"].map((id) => openingQuestions(id, MEANING)[0])).size === 2);
 const ydoc = new Y.Doc();
 const yEl = canvasElementToYMap(note("k", because("Kept")));
 ydoc.getMap("e").set("k", yEl);
 check("it is saved with the element", yMapToCanvasElement(yEl).coreLink?.why === "Kept");
 applyElementUpdates(yEl, because("Kept again") as any);
 check("and replaced as a whole", JSON.stringify(yMapToCanvasElement(yEl).coreLink) === JSON.stringify(because("Kept again").coreLink));
+
+// ── What holds the core up ──
+const s0 = readSupport(base);
+const s1 = readSupport(why({ lone: { coreLink: { why: "It is the only silence", core: CORE_SAYS, at: "2" } }, c: { coreLink: { why: "The body goes first", core: CORE_SAYS, at: "3" } } }));
+check("support is counted on every face, and once overall", s0.held === 0 && s0.total === 7 && s0.faces[MEANING].total === 6 && s1.held === 2 && s1.faces[MEANING].held === 1 && s1.faces[SENSORY].held === 1, [s0.total, s1.held]);
+check("reasons are the designer's, newest first", s1.reasons.map((r) => r.why).join() === "The body goes first,It is the only silence" && s0.reasons.length === 0);
+check("what to ask about next is the same as on the face", s1.toReflect.map((t) => t.id).sort().join() === "a,b,both,box" && s1.standing.get("lone")!.bond === "held", s1.toReflect);
+check("what a reason adds is said of its face, before and after", supportText(s0, SENSORY, false) === "Nothing on Sensory says how it serves your core yet. This would be the first." && supportText(s1, SENSORY, true) === "The first on Sensory. 2 of 7 elements now hold your core, none yet from States.", [supportText(s0, SENSORY, false), supportText(s1, SENSORY, true)]);
+
+// ── Elements, whole ──
+const long = "Create an olfactory prototype brief with one low-intensity, short-duration scent cue that arrives before anything is seen, and is gone by the time it is noticed";
+const longSays = elementSays(note("L", { noteTitle: "", noteBody: "", content: `<p>${long}</p><p>Second line</p>` }), []);
+check("a long first line is all there", longSays.title === "" && longSays.text === `${long}\nSecond line`, longSays);
+check("a short one is the title", JSON.stringify(elementSays(note("s", { noteTitle: "Brass lantern", noteBody: "<p>A lamp &amp; a rule</p>", content: "Brass lantern" }), [])) === JSON.stringify({ title: "Brass lantern", text: "A lamp & a rule", holds: [] }), elementSays(note("s", { noteTitle: "Brass lantern", noteBody: "<p>A lamp &amp; a rule</p>" }), []));
+check("a label that had to be cut says so", elementName(note("L", { noteTitle: "", content: long })).endsWith("…") && elementName(note("s", { noteTitle: "Brass lantern" })) === "Brass lantern", elementName(note("L", { noteTitle: "", content: long })));
+check("a container says what it holds", elementSays(base.canvasLayout!.elements!.find((e) => e.id === "box")!, base.canvasLayout!.elements!).holds.join() === "Note kid");
+check("every type of element can be shown", (["text", "shape", "image", "link", "table", "board", "line"] as const).every((type) => typeof elementSays({ id: "q", type } as any, []).text === "string"));
+
+// ── Two faces ──
+const everyPair = CUBE_FACES.flatMap((_, a) => CUBE_FACES.map((__, b) => [a, b])).filter(([a, b]) => a < b);
+check("every pair of faces has its own words", everyPair.length === 15 && new Set(everyPair.map(([a, b]) => relationOf(a, b))).size === 15 && everyPair.every(([a, b]) => relationOf(a, b) === relationOf(b, a) && relationOf(a, b).endsWith(".") && pairQuestions(a, b).every((q) => q.endsWith("?"))));
+const meaningAndStates = s0.shared.get(pairKey(STATES, MEANING));
+check("what two faces share is known whichever way it is asked", meaningAndStates?.map((e) => e.id).join() === "both" && s0.shared.get(pairKey(MEANING, STATES)) === meaningAndStates);
+const pairPick = weakestPair([0, 3, 0, 2, 0, 5], new Map([[pairKey(1, 3), [1]], [pairKey(5, 3), [1, 2]]]));
+check("the pair to look at is two used neighbours with least between them", pairPick?.slice().sort().join() === "1,5" && weakestPair([0, 0, 4, 0, 0, 0], new Map()) === null, pairPick);
+check("asking about a pair names both and tags what they share", askAboutPair([MEANING, STATES], meaningAndStates!, base.canvasLayout!.elements!).tags[0].id === "both" && askAboutPair([MEANING, PLANES], [], []).text.includes("Reality Planes"));
 
 // ── What the assistant may say back ──
 const talk = readReflectionRequest({ element: { title: "Brass lantern", type: "Card", text: "<b>A lamp that dims</b>" }, face: "Sensory Domains", core: CORE_SAYS, turns: [{ question: "What do you notice?", answer: "The light goes down when people breathe slowly, so they learn that being quiet changes the room" }, { question: "", answer: "x" }] })!;
@@ -120,6 +149,10 @@ check("their own words come back", reply("When people breathe slowly the light g
 check("someone else's idea does not", reply("The lantern symbolises transcendence and invites profound collective healing")?.insight === "" && reply("")?.insight === "");
 check("nor the core repeated back", reply("Stillness as a doorway")?.insight === "");
 check("an answer instead of a question is refused", reply("", "It could represent calm.") === null);
+
+const two = readReflectionRequest({ element: { title: "Sensory Domains", type: "side", text: "Touch leads" }, other: { title: "State Mapping", type: "side", text: "Awe" }, core: "", turns: talk.turns })!;
+check("two faces can be thought about before there is a core", !!two && two.other?.title === "State Mapping" && buildReflectionPrompt(two).includes("The other side: \"State Mapping\"") && reflectionSystemPrompt(two) !== reflectionSystemPrompt(talk));
+check("but not with one of them missing", !readReflectionRequest({ ...two, other: { title: "" } }));
 
 // ── Focus ──
 const f = focusOn(c, "a")!;

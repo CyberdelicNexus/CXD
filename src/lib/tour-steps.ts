@@ -20,7 +20,9 @@ export const TOUR_STEPS: Record<'canvas' | 'map' | 'plan', TourStep[]> = {
     { targetId: 'canvas-shortcuts-btn', title: 'Keyboard Shortcuts', content: 'View all keyboard shortcuts and navigation controls here.', position: 'bottom', preAction: 'expandNavbar' },
   ],
   map: [
-    { targetId: 'map-face-selector', title: 'Face Selector', content: 'Each face is a dimension of your experience, with how developed it is. Pick one to work on it.', position: 'bottom' },
+    { targetId: 'map-face-selector', title: 'Face Selector', content: 'Each face is a dimension of your experience, with how developed it is. Pick one here, or click it on the cube. Drag the cube to turn it.', position: 'bottom' },
+    { targetId: 'map-next-step', title: 'Where to Start', content: 'What could use your attention now: a thin face, elements that are not tied to your core yet, or two faces that share little.', position: 'top' },
+    { targetId: 'map-stage-scrubber', title: 'Stages', content: 'Your experience over time, with how much of each stage is designed. Pick a stage to see the cube at that moment.', position: 'bottom' },
     { targetId: 'map-insights-panel', title: 'System Insights', content: 'Gaps and tensions in your design. Fix one with the assistant, or add it to Plan as a task.', position: 'left' },
     { targetId: 'map-chat-panel', title: 'AI Chat', content: 'Ask the AI questions about your experience design. The more elements you tag on the canvas, the richer context the AI has to work with.', position: 'left' },
     { targetId: 'map-cyberdelic-tab', title: 'Cyberdelic Assistant', content: 'Talk about the whole experience, or ask for changes. The cube shows what would change before you apply it.', position: 'top' },

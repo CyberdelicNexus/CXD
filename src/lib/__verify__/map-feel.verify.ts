@@ -11,7 +11,8 @@ import { calculateFaceIntensities, generateDiagnostics } from '../../utils/diagn
 import { calculateStageFaces } from '../../utils/stage-scoring';
 import { applyFramingEdits, projectWithFramingEdits, readFramingValue, resolveFramingField, type FramingEdit } from '../framing/framing-fields';
 import { changedFaces, previewProposal } from '../map-preview';
-import { CUBE_SIZE, workLayout } from '../map-layout';
+import { CUBE_REACH, CUBE_SIZE, OVER_CUBE, homeLayout, workLayout } from '../map-layout';
+import { CUBE_FACES, EDGE_ADJACENT_FACES, getRotationForEdge, getRotationForFace, hitCube, projectPoint, REST_ROTATION } from '../../components/cxd/canvas/hypercube-geometry';
 import { nextStep } from '../map-next-step';
 
 let failures = 0;
@@ -83,12 +84,36 @@ for (const width of [1024, 1180, 1280, 1366, 1440, 1680, 1920, 2560]) {
       const half = (CUBE_SIZE * l.cube.scale) / 2;
       const x = parseInt(l.cube.x, 10);
       const y = parseInt(l.cube.y, 10);
-      if (x - half < l.left || x + half > l.right || y - half < 0 || y + half > height - 120 || l.right + l.chatWidth > width) clashes.push([width, height, open, l]);
+      if (x - half < l.left || x + half > l.right || y - half < OVER_CUBE || y + half > height - 120 || l.right + l.chatWidth > width) clashes.push([width, height, open, l]);
     }
   }
 }
 check('the cube fits between the rail and the chat', clashes.length === 0, clashes[0]);
 check('a laptop with insights open still gets a cube bigger than the old thumbnail', workLayout(1440, 836, true).cube.scale > 1 && workLayout(1180, 836, true).cube.scale > 0.8, [workLayout(1440, 836, true), workLayout(1180, 836, true)]);
+
+// At home: the pills, the stages, the helper and a panel all leave the cube its own space
+const tight: unknown[] = [];
+for (const width of [360, 390, 768, 820, 1024, 1180, 1280, 1366, 1440, 1680, 1920, 2560]) {
+  for (const height of [600, 680, 720, 836, 1016, 1376]) {
+    for (const open of [true, false]) {
+      const h = homeLayout(width, height, open);
+      const half = CUBE_REACH * h.cube.scale;
+      const [x, y] = [parseInt(h.cube.x, 10), parseInt(h.cube.y, 10)];
+      const railRight = h.railLeft + (h.compact ? 48 : 184);
+      if (x - half < railRight + 12 || x + half > h.free || y - half < OVER_CUBE + 12 || y + half > height - (h.phone ? 176 : 128) || (h.aside && (h.aside.left < x + half + 20 || h.aside.left + h.aside.width > h.free - 8))) tight.push([width, height, open, h]);
+    }
+  }
+}
+check('nothing touches the cube while nothing is open', tight.length === 0, tight[0]);
+check('it is large on a laptop, and there is room beside it for what a face says', homeLayout(1440, 820, false).cube.scale >= 1.3 && homeLayout(1440, 820, false).aside !== null && homeLayout(1180, 740, false).aside !== null);
+
+// Clicking the drawing lands on what is drawn there
+const middle = (f: number, r: { x: number; y: number }) => { const n = [[0, 0, 100], [100, 0, 0], [0, 0, -100], [-100, 0, 0], [0, -100, 0], [0, 100, 0]][f]; return projectPoint(n, r); };
+check('an open face is clicked in its middle', CUBE_FACES.every((_, f) => { const r = getRotationForFace(f); const m = middle(f, r); const hit = hitCube(r, m.x, m.y, 8); return hit?.kind === 'face' && hit.face === f; }));
+check('an edge turned to the front is clicked in its middle', EDGE_ADJACENT_FACES.every((_, e) => { const hit = hitCube(getRotationForEdge(e), 400, 400, 8); return hit?.kind === 'edge' && hit.edge === e; }));
+const seenAtRest = CUBE_FACES.map((_, f) => middle(f, REST_ROTATION)).map((m, f) => ({ f, m, hit: hitCube(REST_ROTATION, m.x, m.y, 0) }));
+check('only the three faces in sight can be clicked', seenAtRest.filter(({ f, hit }) => hit?.kind === 'face' && hit.face === f).length === 3 && seenAtRest.every(({ hit }) => hit !== null), seenAtRest);
+check('beside the cube there is nothing to click', hitCube(REST_ROTATION, 100, 100, 8) === null && hitCube(REST_ROTATION, 400, 640, 8) === null);
 
 // Next step
 const step = (p: CXDProject, dismissed = new Set<string>()) =>

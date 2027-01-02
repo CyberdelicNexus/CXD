@@ -12,29 +12,17 @@ import { CXDSectionId } from "@/types/cxd-schema";
 import {
   HypercubeFaceTag,
   CanvasElement,
-  BoardElement,
   elementMatchesFace,
-  getEffectiveHypercubeTags,
   isFaceWindow,
 } from "@/types/canvas-elements";
 import {
-  ChevronRight,
   Layout,
   Box,
   Type,
   Link2,
   Image,
   Layers,
-  RotateCcw,
-  Grid3X3,
-  CircleDot,
-  ZoomIn,
-  ZoomOut,
   ChevronUp,
-  ChevronDown,
-  ChevronLeft,
-  Compass,
-  X,
   Eye,
   MapPin,
   Radio,
@@ -45,9 +33,6 @@ import {
   Loader2,
   Sparkles,
   Target,
-  Zap,
-  StickyNote,
-  MessageSquarePlus,
 } from "lucide-react";
 import NextImage from "next/image";
 import { v4 as uuidv4 } from "uuid";
@@ -62,21 +47,25 @@ import { generateDiagnostics, calculateFaceIntensities } from "@/utils/diagnosti
 import { calculateStageFaces, type StageFace, type StageFaceId } from "@/utils/stage-scoring";
 import { fixInstruction, fixLabel, insightFace, insightTask, loadDismissedInsights } from "@/lib/insight-actions";
 import { changedFaces, previewProposal, type FaceChange, type PendingPreview } from "@/lib/map-preview";
-import { CUBE_SIZE, defaultCubeScale, workLayout } from "@/lib/map-layout";
+import { CUBE_REACH, CUBE_SIZE, homeLayout, workLayout } from "@/lib/map-layout";
 import { nextStep } from "@/lib/map-next-step";
-import { CORE_ID, LOOSE, buildConstellation, coreWeight, focusOn, type Star, type StarLink } from "@/lib/living-face/constellation";
-import { askAboutLink, askAboutStar, heldText, type AssistantDraft } from "@/lib/living-face/glance";
+import { CORE_ID, LOOSE, buildConstellation, coreWeight, faceId, focusOn, readSupport, type Star, type StarLink } from "@/lib/living-face/constellation";
+import { askAboutLink, askAboutPair, askAboutStar, heldText, type AssistantDraft } from "@/lib/living-face/glance";
+import { elementName } from "@/lib/living-face/element-says";
+import { pairKey, relationOf, weakestPair, type FacePair } from "@/lib/living-face/face-pairs";
+import { wayTo } from "@/lib/living-face/face-space";
 import type { LivingFaceProps } from "./living-face/living-face";
 import { StarCard } from "./living-face/star-card";
-import { ReflectionCard } from "./living-face/reflection-card";
+import { ElementConnection, FaceConnection } from "./living-face/connection-panel";
+import { SupportRing, faceColor } from "./living-face/support-ring";
 import { coreText } from "@/lib/living-face/core-link";
-import { getElementBody } from "@/utils/ai-context-aggregator";
 import { useCanvasPermissions } from "@/hooks/use-canvas-permissions";
 import { createTasksFromAI } from "@/lib/ai/task-creation-service";
 import type { AssistantFocus } from "@/lib/ai/assistant-focus";
 import { creditCostFor } from "@/lib/ai-credit-config";
 import { useCollaborationContext } from "@/contexts/collaboration-context";
-import { StageScrubber } from "./stage-scrubber";
+import { StageScrubber, stageFaceColor } from "./stage-scrubber";
+import { MapHelper, type Suggestion } from "./map-helper";
 import { StageCard } from "./stage-card";
 import { MapReadout } from "./map-readout";
 import { ShimmerGrid } from "@/components/ui/shimmer-grid";
@@ -88,7 +77,6 @@ import {
   CUBE_FACES,
   EDGE_ADJACENT_FACES,
   GLYPHS,
-  OUTER_SIZE,
   REST_ROTATION,
   blendHue,
   clampRotationX,
@@ -96,34 +84,20 @@ import {
   getFrontFaceFromRotation,
   getRotationForEdge,
   getRotationForFace,
-  normalizeAngle,
-  projectCorners,
+  hitCube,
   type CubeFace,
+  type CubeHit,
 } from "./hypercube-geometry";
 import {
   requestTagSuggestions,
   applyTagSuggestions,
   type EnrichedSuggestion,
 } from "@/lib/ai/tag-suggestion-service";
-import { requestEdgeInsight } from "@/lib/ai/edge-insight-service";
-import type { EdgeInsight, EdgeInsightMode } from "@/lib/ai/edge-insight";
 
-// Interaction modes - Two distinct modes per specification
-// DEFAULT MODE: Cube auto-rotates, NOT interactive, face buttons are PRIMARY interaction
-// EXPLORE MODE: Click-drag rotation enabled, explicit toggle required
-//
-// ROTATION BEHAVIOR:
-// - All elements (faces, edges, inner cube) rotate together as a unified object
-// - No independent face glow during rotation - only front-facing face highlights when selected
-// - Arrow navigation rotates in 90° steps (left, right, up, down) with proper looping
-// - Selection always highlights only the front-facing face after rotation completes
-//
-// MINIMAP BEHAVIOR (when face/core selected):
-// - Inner cube always visible
-// - Active face always positioned front-facing
-// - When Core selected: highlight only inner cube, no face highlights
-// - Rotation, highlighting, and minimap state always consistent
-type InteractionMode = "default" | "explore";
+// The cube is always in the designer's hands: drag it to turn it, click a face
+// to open it, click an edge to see what its two faces share. With nothing open
+// it turns slowly by itself. Opening something docks it between the insights
+// and the panel, with that face to the front.
 
 const ALL_FACES = CUBE_FACES.map((_, i) => i);
 /** A list this long is quicker to search than to read. */
@@ -134,6 +108,8 @@ let livingFaceRuledOut = false;
 const NO_SELECTION: string[] = [];
 const NO_STAGES: ExperienceFlowStageV2[] = [];
 const NO_CHANGES: FaceChange[] = [];
+const NO_ELEMENTS: CanvasElement[] = [];
+const NO_ONE: { id: string }[] = [];
 
 const SECTION_TO_TAG: Record<string, HypercubeFaceTag> = {
   realityPlanes: "Reality Planes",
@@ -145,44 +121,6 @@ const SECTION_TO_TAG: Record<string, HypercubeFaceTag> = {
   intentionCore: "Core",
 };
 
-// Edge Resonance v3 — static one-line relationship descriptions per adjacent
-// face pair. Keyed by the two face ids sorted alphabetically so the lookup is
-// order-independent. Only the 12 adjacent cube pairs exist (opposite faces
-// share no edge); a generic fallback covers anything unexpected.
-const EDGE_RELATIONSHIP_DESCRIPTIONS: Record<string, string> = {
-  "realityPlanes|sensoryDomains":
-    "how the technical planes carry and shape what the senses receive",
-  "realityPlanes|stateMapping":
-    "how the technical substrate triggers the momentary states users pass through",
-  "realityPlanes|traitMapping":
-    "how the platform's structure cultivates lasting traits over time",
-  "contextAndMeaning|realityPlanes":
-    "how the technical planes give form to the story and world",
-  "presence|sensoryDomains":
-    "how sensory input shapes the quality of presence users feel",
-  "sensoryDomains|traitMapping":
-    "how repeated sensory experience settles into enduring traits",
-  "contextAndMeaning|sensoryDomains":
-    "how sensory texture carries the meaning and narrative",
-  "presence|stateMapping":
-    "how the mode of presence colors each passing state",
-  "presence|traitMapping":
-    "how sustained presence hardens into lasting traits",
-  "contextAndMeaning|presence":
-    "how presence anchors the felt meaning of the experience",
-  "stateMapping|traitMapping":
-    "how momentary states accumulate into enduring traits",
-  "contextAndMeaning|stateMapping":
-    "how inner states are shaped by the meaning layer",
-};
-
-function getEdgeRelationshipDescription(faceA: CubeFace, faceB: CubeFace): string {
-  const key = [faceA.id, faceB.id].sort().join("|");
-  const desc =
-    EDGE_RELATIONSHIP_DESCRIPTIONS[key] ||
-    `how ${faceA.semanticRole.toLowerCase()} meets ${faceB.semanticRole.toLowerCase()}`;
-  return `${faceA.label} ↔ ${faceB.label}: ${desc}`;
-}
 
 const ELEMENT_TYPE_ICONS: Record<
   string,
@@ -220,101 +158,11 @@ function getElementDisplayName(element: CanvasElement): string {
   }
 }
 
-// Rich content preview for canvas elements
-interface ElementPreview {
-  id: string;
-  type: string;
-  title: string;
-  excerpt?: string;
-  thumbnail?: string;
-  domain?: string;
-  isEmpty: boolean;
-  elementCount?: number; // For boards/containers
-  fileName?: string; // For file elements
-  url?: string; // For links
-}
+const edgeOf = ([a, b]: FacePair): number | null => {
+  const edge = EDGE_ADJACENT_FACES.findIndex((faces) => faces.includes(a) && faces.includes(b));
+  return edge === -1 ? null : edge;
+};
 
-
-function getElementPreview(
-  element: CanvasElement,
-  project?: any,
-): ElementPreview {
-  const base = { id: element.id, type: element.type, isEmpty: false };
-
-  switch (element.type) {
-    case "text":
-    case "freeform": {
-      const content = (element as any).content || "";
-      const lines = content
-        .split("\n")
-        .filter((l: string) => l.trim().length > 0);
-      const title = lines[0]?.slice(0, 60) || "Text Card";
-      const excerpt = lines.slice(1).join(" ").slice(0, 120);
-      return {
-        ...base,
-        title,
-        excerpt: excerpt || undefined,
-        isEmpty: !content,
-      };
-    }
-    case "link": {
-      const url = (element as any).url || "";
-      const title = (element as any).title || url || "Link";
-      let domain = "";
-      try {
-        domain = new URL(url).hostname;
-      } catch { }
-      return { ...base, title, domain, url, isEmpty: !url };
-    }
-    case "image": {
-      const alt = (element as any).alt || "Image";
-      const src = (element as any).src;
-      return { ...base, title: alt, thumbnail: src, isEmpty: !src };
-    }
-    case "board": {
-      const name = (element as any).title || "Untitled Board";
-      // Count elements by filtering canvasElements where boardId matches
-      // Elements are stored flat in canvasElements with a boardId property
-      const boardId = (element as BoardElement).childBoardId;
-      const allElements = project?.canvasLayout?.elements || [];
-      // Filter to elements in this board, exclude lines and connectors
-      const boardElements = allElements.filter(
-        (el: any) =>
-          el.boardId === boardId &&
-          el.type !== "line" &&
-          el.type !== "connector",
-      );
-      const elementCount = boardElements.length;
-
-
-      return {
-        ...base,
-        title: name,
-        elementCount,
-        isEmpty: !name,
-      };
-    }
-    case "container": {
-      const title = (element as any).title || "Untitled Container";
-      const children = (element as any).children || [];
-      return {
-        ...base,
-        title,
-        elementCount: children.length,
-        isEmpty: !title,
-      };
-    }
-    case "experienceBlock":
-      return {
-        ...base,
-        title: (element as any).title || "Experience Block",
-        excerpt: (element as any).description?.slice(0, 100),
-        isEmpty: !(element as any).title,
-      };
-    default:
-      return { ...base, title: "Element", isEmpty: true };
-  }
-}
 
 // Generate deterministic face summary based on current state
 function generateFaceSummary(
@@ -436,8 +284,6 @@ function groupElementsByType(elements: CanvasElement[]) {
   return groups;
 }
 
-// Determine which face is currently facing front based on cube rotation
-// Returns face index 0-5 based on which face normal points most toward camera (positive Z)
 // Icon per face for the compact selector rail (mirrors the Experience
 // inspector's iconography so faces read the same across views).
 const FACE_ICONS: Record<string, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
@@ -482,13 +328,14 @@ const FACE_BLURBS: Record<string, { essence: string; impact: string }> = {
 const DOCK_DURATION_MS = 1300;
 /** How long the cube stays on a face the assistant changed before turning back. */
 const SHOW_CHANGE_MS = 1600;
-const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 2.5;
-const DEFAULT_ZOOM = 1;
-// Entering Explore auto-expands the cube to fill most of the central area so
-// its scale (and the fact that it can be manipulated) is obvious at a glance.
-const EXPLORE_INITIAL_ZOOM = 1.6;
+const MIN_ZOOM = 0.7;
+const MAX_ZOOM = 1.4;
 const DRAG_THRESHOLD = 5;
+/** Degrees for each pixel dragged. */
+const TURN_SPEED = 0.4;
+/** How long the cube stays where it was turned to before it moves on by itself. */
+const REST_MS = 5000;
+const TURNED_KEY = "cxd-map-turned";
 
 // Auto-rotation speed (degrees per second)
 const AUTO_ROTATION_SPEED = 8;
@@ -545,68 +392,45 @@ export function Hypercube3D({
   const [previewFace, setPreviewFace] = useState<number | null>(null);
   const [focusedFaceIndex, setFocusedFaceIndex] = useState<number | null>(null);
   const [isCoreSelected, setIsCoreSelected] = useState(false);
+  const [previewCore, setPreviewCore] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-  const [mouseDownPos, setMouseDownPos] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
-  const [hasDragged, setHasDragged] = useState(false);
-  const [isPanelOpen, setIsPanelOpen] = useState(true);
-  const [isTaggedListOpen, setIsTaggedListOpen] = useState(false);
+  /** What is under the pointer on the cube. */
+  const [hover, setHover] = useState<CubeHit | null>(null);
+  /** Just turned by hand: it stays put for a while. */
+  const [resting, setResting] = useState(false);
+  /** Where the cube was before it was turned to show something. */
+  const homeRotationRef = useRef(REST_ROTATION);
+  const [hasTurned, setHasTurned] = useState(true);
+  useEffect(() => {
+    try {
+      setHasTurned(localStorage.getItem(TURNED_KEY) === "1");
+    } catch { /* private window: no hint either */ }
+  }, []);
+  const noteTurned = () => {
+    setHasTurned(true);
+    try {
+      localStorage.setItem(TURNED_KEY, "1");
+    } catch { /* shown again next time */ }
+  };
+  /** null until the insights drawer is opened or closed by hand. */
+  const [drawerChoice, setDrawerChoice] = useState<boolean | null>(null);
+  const [openList, setOpenList] = useState<"tagged" | "reasons" | null>(null);
   const [listQuery, setListQuery] = useState("");
   // In the constellation: what is selected, what a list row points at, and
   // whether the elements with no way to the core are being shown.
   const [selectedStar, setSelectedStar] = useState<string | null>(null);
   const [pointedStar, setPointedStar] = useState<string | null>(null);
   const [showLoose, setShowLoose] = useState(false);
-  const [reflecting, setReflecting] = useState(false);
 
-  // Two-mode interaction system per specification
-  // DEFAULT: auto-rotate, non-interactive cube, face buttons are primary
-  // EXPLORE: explicit toggle, drag-to-rotate enabled
-  const [interactionMode, setInteractionMode] =
-    useState<InteractionMode>("default");
-  const [hoveredArrowFace, setHoveredArrowFace] = useState<number | null>(null);
-  // Geometric Resonance: which cube edge (0-11) has its relationship panel open.
-  const [selectedEdgeIndex, setSelectedEdgeIndex] = useState<number | null>(null);
+  // The element whose reason is being looked for, or the two faces being compared.
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const [pair, setPair] = useState<FacePair | null>(null);
+  const pairRef = useRef(pair);
+  pairRef.current = pair;
 
-  // Edge Resonance v2 — reflective friction. The user's own hypothesis comes
-  // FIRST; the AI responds to it and the hypothesis persists across modes.
-  const [edgeHypothesis, setEdgeHypothesis] = useState("");
-  const [revealedHypothesis, setRevealedHypothesis] = useState("");
-  const [edgeInsight, setEdgeInsight] = useState<EdgeInsight | null>(null);
-  const [edgeInsightMode, setEdgeInsightMode] = useState<EdgeInsightMode>("analyze");
-  const [edgeInsightLoading, setEdgeInsightLoading] = useState(false);
-  const [edgeInsightError, setEdgeInsightError] = useState<string | null>(null);
-  const [edgeElementsExpanded, setEdgeElementsExpanded] = useState(false);
-  // Brief confirmation after sending the analysis to the canvas Inbox (the Map
-  // view shows no canvas change, so the button itself reports success).
-  const [edgeDraftPlaced, setEdgeDraftPlaced] = useState(false);
-  // v3: the three exploration modes are picked UP FRONT (before revealing).
-  // null until the user chooses an orientation for the first reveal.
-  const [selectedOrientation, setSelectedOrientation] =
-    useState<EdgeInsightMode | null>(null);
-  // v3: one-time coach note by the face rail after entering Explore. Dismissed
-  // on the first edge click (or on exit). Not per-edge, so it lives outside the
-  // per-edge reset effect below.
-  const [showEdgeHint, setShowEdgeHint] = useState(false);
-
-  // Fresh reflective slate whenever a different edge (or none) is selected.
-  useEffect(() => {
-    setEdgeHypothesis("");
-    setRevealedHypothesis("");
-    setEdgeInsight(null);
-    setEdgeInsightMode("analyze");
-    setEdgeInsightLoading(false);
-    setEdgeInsightError(null);
-    setEdgeElementsExpanded(false);
-    setSelectedOrientation(null);
-    setEdgeDraftPlaced(false);
-  }, [selectedEdgeIndex]);
-
-  // Zoom level for explore mode (1.0 = default, can zoom in/out)
-  const [exploreZoom, setExploreZoom] = useState(DEFAULT_ZOOM);
+  // How much closer than usual the cube is held, by the wheel, while nothing is open.
+  const [zoom, setZoom] = useState(1);
+  const [zooming, setZooming] = useState(false);
 
   // AI Chatbot state
   const [isGeneralChatActive, setIsGeneralChatActive] = useState(false);
@@ -671,18 +495,12 @@ export function Hypercube3D({
   const animationRef = useRef<number | null>(null);
   const startRotationRef = useRef({ x: 0, y: 0 });
 
-  // Auto-rotation effect for default mode (when no face selected)
-  // Cube slowly auto-rotates in default mode, stops when face is selected or in explore mode
+  // With nothing open the cube turns slowly by itself, until it is pointed at,
+  // turned by hand, or a face is looked at from the rail.
+  const isTurningFree = focusedFaceIndex === null && !isCoreSelected && !isGeneralChatActive;
   useEffect(() => {
-    // Only auto-rotate when in default mode AND no face is selected
     const shouldAutoRotate =
-      !reduceMotion &&
-      interactionMode === "default" &&
-      focusedFaceIndex === null &&
-      !isCoreSelected &&
-      !isGeneralChatActive &&
-      previewFace === null &&
-      !isAnimating;
+      !reduceMotion && isTurningFree && !pair && !hover && !isDragging && !resting && previewFace === null && !previewCore && !isAnimating;
 
     if (!shouldAutoRotate) {
       if (autoRotationRef.current) {
@@ -700,7 +518,9 @@ export function Hypercube3D({
       lastTimeRef.current = currentTime;
 
       const current = rotation.get();
-      rotation.set({ x: current.x, y: current.y + AUTO_ROTATION_SPEED * deltaTime });
+      const next = { x: current.x, y: current.y + AUTO_ROTATION_SPEED * deltaTime };
+      rotation.set(next);
+      homeRotationRef.current = next;
 
       if (typeof window !== "undefined") {
         autoRotationRef.current = window.requestAnimationFrame(animate);
@@ -717,7 +537,7 @@ export function Hypercube3D({
       }
       lastTimeRef.current = 0;
     };
-  }, [interactionMode, isAnimating, focusedFaceIndex, isCoreSelected, isGeneralChatActive, previewFace, reduceMotion, rotation]);
+  }, [isAnimating, isTurningFree, pair, hover, isDragging, resting, previewFace, previewCore, reduceMotion, rotation]);
 
   // Insights are recomputed whenever the project changes.
   const diagnostics = useMemo(
@@ -849,22 +669,25 @@ export function Hypercube3D({
   const nearestAngle = (cur: number, target: number) =>
     cur + ((((target - cur) % 360) + 540) % 360) - 180;
 
-  // Hover a face button: turn the cube to that face. Leave: ease back to the
-  // resting tilt and let the slow auto-rotation resume. Ignored once a chat
-  // or Explore is open (selectFace owns the rotation then).
+  // Hover a face button: turn the cube to that face. Leave: ease back to where
+  // it was and let the slow auto-rotation resume. Ignored once something is
+  // open (selectFace owns the rotation then).
   const previewFaceHover = useCallback((index: number | null) => {
-    if (!isDefaultViewRef.current) return;
+    if (!isDefaultViewRef.current || pairRef.current) return;
     setPreviewFace(index);
     const cur = rotation.get();
-    const base = index === null ? REST_ROTATION : getRotationForFace(index);
+    const base = index === null ? homeRotationRef.current : getRotationForFace(index);
     setTargetRotation({ x: base.x, y: nearestAngle(cur.y, base.y) });
     setIsAnimating(true);
-  }, []);
+  }, [rotation]);
 
   const selectFace = useCallback((index: number) => {
     const face = CUBE_FACES[index];
     if (!face) return;
     setPreviewFace(null);
+    setPreviewCore(false);
+    setConnecting(null);
+    setPair(null);
 
     // Set focused face and clear core/general chat
     setFocusedFaceIndex(index);
@@ -876,28 +699,36 @@ export function Hypercube3D({
 
     setTargetRotation({ x: targetRot.x, y: nearestAngle(rotation.get().y, targetRot.y) });
     setIsAnimating(true);
-  }, []);
+  }, [rotation]);
+
+  /** Back to the resting tilt, the short way round. */
+  const settle = useCallback(() => {
+    homeRotationRef.current = REST_ROTATION;
+    setTargetRotation({ x: REST_ROTATION.x, y: nearestAngle(rotation.get().y, REST_ROTATION.y) });
+    setIsAnimating(true);
+  }, [rotation]);
 
   const focusCore = useCallback(() => {
-    // Stay in default mode, show core panel
     // DO NOT call onCoreClick here - that opens the sidebar
     // Sidebar should only open via "Configure" button or double-click
+    setPreviewCore(false);
+    setConnecting(null);
+    setPair(null);
     setFocusedFaceIndex(null);
     setIsCoreSelected(true);
     setIsGeneralChatActive(false);
-    setIsAnimating(true);
-    setTargetRotation(REST_ROTATION);
-  }, []);
+    settle();
+  }, [settle]);
 
   const returnToDefault = useCallback(() => {
     // Clear selection, return to auto-rotating cube
-    setInteractionMode("default");
+    setConnecting(null);
+    setPair(null);
     setFocusedFaceIndex(null);
     setIsCoreSelected(false);
     setIsGeneralChatActive(false);
-    setIsAnimating(true);
-    setTargetRotation(REST_ROTATION);
-  }, []);
+    settle();
+  }, [settle]);
 
   // Turn the cube to a face the proposal would change, unless the one in front
   // already is. Once it is settled, linger on the result, then turn back.
@@ -917,10 +748,10 @@ export function Hypercube3D({
     if (!turnedForPreviewRef.current) return;
     turnedForPreviewRef.current = false;
     // Closing the chat already sends the cube back to rest.
-    if (interactionMode !== "default" || (focusedFaceIndex === null && !isCoreSelected && !isGeneralChatActive)) return;
+    if (focusedFaceIndex === null && !isCoreSelected && !isGeneralChatActive) return;
     const timer = setTimeout(() => turnTo(focusedFaceIndex), SHOW_CHANGE_MS);
     return () => clearTimeout(timer);
-  }, [firstLit, focusedFaceIndex, isCoreSelected, isGeneralChatActive, interactionMode, rotation]);
+  }, [firstLit, focusedFaceIndex, isCoreSelected, isGeneralChatActive, rotation]);
 
   // Get the current chat key (face id, 'core', or 'general')
   const currentChatKey = useMemo(() => {
@@ -937,6 +768,9 @@ export function Hypercube3D({
 
   // Open general AI chat
   const openGeneralChat = useCallback(() => {
+    setPreviewCore(false);
+    setConnecting(null);
+    setPair(null);
     setFocusedFaceIndex(null);
     setIsCoreSelected(false);
     setIsGeneralChatActive(true);
@@ -1076,119 +910,6 @@ export function Hypercube3D({
     } as any); // Cast to any since we're adding userQuestion field
   }, [openGeneralChat]);
 
-  // Geometric Resonance: from a zero-resonance edge, open the Wizard chat
-  // pre-seeded with a bridge question naming both faces. Reuses the same
-  // insightContext/openGeneralChat mechanism the diagnostic questions use —
-  // NO new AI route. Switches to default mode because the chat only mounts there.
-  const openBridgeChat = useCallback(
-    (faceA: number, faceB: number) => {
-      const a = CUBE_FACES[faceA];
-      const b = CUBE_FACES[faceB];
-      if (!a || !b) return;
-      const question = `Nothing connects ${a.label} to ${b.label} yet. Suggest a bridge — a single element or idea that ties ${a.label} (${a.semanticRole.toLowerCase()}) to ${b.label} (${b.semanticRole.toLowerCase()}) together in this experience.`;
-      setSelectedEdgeIndex(null);
-      setInteractionMode("default");
-      openGeneralChat();
-      setPendingInsightContext({
-        issueSummary: `No elements bridge ${a.label} and ${b.label}.`,
-        dataPoints: {},
-        suggestedQuestions: [question],
-        relatedFaceIds: [a.id, b.id],
-        userQuestion: question,
-      } as EnrichedDiagnostic["chatContext"]);
-    },
-    [openGeneralChat],
-  );
-
-  // v3: a question from the edge analysis opens the Wizard chat pre-seeded with
-  // that question (same openGeneralChat + pendingInsightContext hand-off the
-  // bridge button uses). No new AI route; the chat only mounts in default mode.
-  const openQuestionInChat = useCallback(
-    (question: string, faceA: number, faceB: number) => {
-      const a = CUBE_FACES[faceA];
-      const b = CUBE_FACES[faceB];
-      if (!a || !b) return;
-      setSelectedEdgeIndex(null);
-      setInteractionMode("default");
-      openGeneralChat();
-      setPendingInsightContext({
-        issueSummary: `Exploring the relationship between ${a.label} and ${b.label}.`,
-        dataPoints: {},
-        suggestedQuestions: [question],
-        relatedFaceIds: [a.id, b.id],
-        userQuestion: question,
-      } as EnrichedDiagnostic["chatContext"]);
-    },
-    [openGeneralChat],
-  );
-
-  // v3: "Place on canvas" — turn the edge analysis into a single note card,
-  // tagged with BOTH faces, sent to the canvas Inbox (inInbox: true) exactly
-  // like the AI chat's place-on-canvas flow. Uses the store's batched
-  // (freeze-proof) addCanvasElements path. No viewport positioning and no
-  // fit-bounds: the user is in the Map view, so the card waits in the Inbox
-  // for them to place it when they return to the canvas. No AI call.
-  const placeEdgeAnalysisInInbox = useCallback(
-    (faceA: number, faceB: number, insight: EdgeInsight) => {
-      const a = CUBE_FACES[faceA];
-      const b = CUBE_FACES[faceB];
-      if (!a || !b) return;
-      const store = useCXDStore.getState();
-      const proj = store.getCurrentProject();
-      if (!proj) return;
-
-      const tagA = SECTION_TO_TAG[a.id];
-      const tagB = SECTION_TO_TAG[b.id];
-      const tags = Array.from(new Set([tagA, tagB].filter(Boolean)));
-
-      // Build a compact HTML body (same rich-note shape as note-creation-service).
-      const esc = (s: string) =>
-        s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      const parts: string[] = [];
-      if (insight.keyObservations.length > 0) {
-        parts.push("<p><strong>Observations</strong></p>");
-        parts.push(
-          "<ul>" +
-            insight.keyObservations.map((o) => `<li>${esc(o)}</li>`).join("") +
-            "</ul>",
-        );
-      }
-      if (insight.tension) {
-        parts.push("<p><strong>Tension</strong></p>");
-        parts.push(`<p>${esc(insight.tension)}</p>`);
-      }
-      const noteBody = parts.join("");
-
-      // Inbox item — position is irrelevant until the user drops it on the
-      // canvas, so x/y are 0 and width/height match a regular note.
-      const card: FreeformElement = {
-        id: uuidv4(),
-        type: "freeform",
-        cardType: "note",
-        noteTitle: `${a.label} ↔ ${b.label}`,
-        noteBody,
-        content: "",
-        x: 0,
-        y: 0,
-        width: 300,
-        height: 300,
-        zIndex: Date.now() + Math.random(),
-        emoji: "🔗",
-        hypercubeTags: tags,
-        inInbox: true,
-        style: {
-          bgColor:
-            "linear-gradient(135deg, #2A0A3D 0%, #4B1B6B 50%, #0B2C5A 100%)",
-          textColor: "#ffffff",
-        },
-      };
-
-      store.addCanvasElements([card]);
-      setEdgeDraftPlaced(true);
-      setTimeout(() => setEdgeDraftPlaced(false), 2500);
-    },
-    [],
-  );
 
   function getFaceName(faceKey: string): string {
     const names: Record<string, string> = {
@@ -1218,151 +939,29 @@ export function Hypercube3D({
     }
   }, [openGeneralChat, focusCore, selectFace]);
 
-  const enterExploreMode = useCallback(() => {
-    // Explicit toggle to explore mode
-    setInteractionMode("explore");
-    // Clear face selection when entering explore
-    setFocusedFaceIndex(null);
-    setIsCoreSelected(false);
-    setIsGeneralChatActive(false);
-    setSelectedEdgeIndex(null);
-    // Auto-expand the cube to fill most of the central area (animated via the
-    // SVG scale transition) so the user sees it can be manipulated.
-    setExploreZoom(EXPLORE_INITIAL_ZOOM);
-    // Surface the one-time "click each edge" coaching note.
-    setShowEdgeHint(true);
-  }, []);
-
-  const exitExploreMode = useCallback(() => {
-    // Exit explore mode, return to default orientation
-    setInteractionMode("default");
+  /** Two faces, side by side in the panel. With no face open the cube turns their shared edge to the front, like an open book. */
+  const openPair = (a: number, b: number) => {
+    setConnecting(null);
+    setSelectedStar(null);
+    setOpenList(null);
+    setPreviewFace(null);
+    setPair([a, b]);
+    if (focusedFaceIndex !== null) return;
+    const edge = edgeOf([a, b]);
+    const to = edge === null ? REST_ROTATION : getRotationForEdge(edge);
+    const now = rotation.get();
+    setTargetRotation({ x: to.x, y: nearestAngle(now.y, to.y) });
     setIsAnimating(true);
-    setTargetRotation(REST_ROTATION);
-    setExploreZoom(1.0); // Restore zoom when exiting explore mode
-    setSelectedEdgeIndex(null); // close any open edge-resonance panel
-    setShowEdgeHint(false);
-  }, []);
-
-  // Wheel handler for zoom in explore mode
-  const handleWheel = useCallback(
-    (e: React.WheelEvent) => {
-      if (interactionMode !== "explore") return;
-
-      e.preventDefault();
-      const zoomDelta = e.deltaY > 0 ? -0.1 : 0.1;
-      setExploreZoom((prev) =>
-        Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev + zoomDelta)),
-      );
-    },
-    [interactionMode],
-  );
-
-  // Arrow navigation - rotates cube 90 degrees in the specified direction
-  // These are TRUE rotations that change which face is front
-  const rotateLeft = useCallback(() => {
-    // Rotate cube 90 degrees around Y axis (clockwise from above)
-    // This brings the RIGHT face to FRONT
-    const currentX = targetRotation.x;
-    const currentY = targetRotation.y;
-    const newY = Math.round(currentY / 90) * 90 + 90;
-    setTargetRotation({ x: currentX, y: newY });
+  };
+  const closePair = () => {
+    setPair(null);
+    if (focusedFaceIndex !== null) return;
+    homeRotationRef.current = REST_ROTATION;
+    setTargetRotation({ x: REST_ROTATION.x, y: nearestAngle(rotation.get().y, REST_ROTATION.y) });
     setIsAnimating(true);
-    const newFrontFace = getFrontFaceFromRotation(currentX, newY);
-    setFocusedFaceIndex(newFrontFace);
-    setIsCoreSelected(false);
-  }, [targetRotation]);
-
-  const rotateRight = useCallback(() => {
-    // Rotate cube 90 degrees around Y axis (counter-clockwise from above)
-    // This brings the LEFT face to FRONT
-    const currentX = targetRotation.x;
-    const currentY = targetRotation.y;
-    const newY = Math.round(currentY / 90) * 90 - 90;
-    setTargetRotation({ x: currentX, y: newY });
-    setIsAnimating(true);
-    const newFrontFace = getFrontFaceFromRotation(currentX, newY);
-    setFocusedFaceIndex(newFrontFace);
-    setIsCoreSelected(false);
-  }, [targetRotation]);
-
-  const rotateUp = useCallback(() => {
-    // Rotate cube 90 degrees around X axis
-    // This brings the BOTTOM face to FRONT
-    const currentX = targetRotation.x;
-    const currentY = targetRotation.y;
-    const newX = Math.round(currentX / 90) * 90 + 90;
-    setTargetRotation({ x: newX, y: currentY });
-    setIsAnimating(true);
-    const newFrontFace = getFrontFaceFromRotation(newX, currentY);
-    setFocusedFaceIndex(newFrontFace);
-    setIsCoreSelected(false);
-  }, [targetRotation]);
-
-  const rotateDown = useCallback(() => {
-    // Rotate cube 90 degrees around X axis (opposite)
-    // This brings the TOP face to FRONT
-    const currentX = targetRotation.x;
-    const currentY = targetRotation.y;
-    const newX = Math.round(currentX / 90) * 90 - 90;
-    setTargetRotation({ x: newX, y: currentY });
-    setIsAnimating(true);
-    const newFrontFace = getFrontFaceFromRotation(newX, currentY);
-    setFocusedFaceIndex(newFrontFace);
-    setIsCoreSelected(false);
-  }, [targetRotation]);
-
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
-      // Only allow dragging in explore mode - cube is NOT interactive in default mode
-      if (interactionMode !== "explore") return;
-      if (e.button !== 0) return;
-      const target = e.target as HTMLElement;
-      if (target.closest(".hypercube-ui-panel")) return;
-
-      setMouseDownPos({ x: e.clientX, y: e.clientY });
-      setDragStart({ x: e.clientX, y: e.clientY });
-      setHasDragged(false);
-    },
-    [interactionMode],
-  );
-
-  const handleMouseMove = useCallback(
-    (e: React.MouseEvent) => {
-      // Only allow rotation in explore mode
-      if (interactionMode !== "explore") return;
-      if (!mouseDownPos) return;
-
-      const deltaX = e.clientX - dragStart.x;
-      const deltaY = e.clientY - dragStart.y;
-      const totalDeltaX = e.clientX - mouseDownPos.x;
-      const totalDeltaY = e.clientY - mouseDownPos.y;
-      const totalDistance = Math.sqrt(
-        totalDeltaX * totalDeltaX + totalDeltaY * totalDeltaY,
-      );
-
-      if (totalDistance > DRAG_THRESHOLD) {
-        if (!hasDragged) {
-          setHasDragged(true);
-          setIsDragging(true);
-        }
-
-        const sensitivity = 0.4;
-        const newX = clampRotationX(rotation.get().x - deltaY * sensitivity);
-        const newY = rotation.get().y + deltaX * sensitivity;
-
-        rotation.set({ x: newX, y: newY });
-        setTargetRotation({ x: newX, y: newY });
-        setDragStart({ x: e.clientX, y: e.clientY });
-      }
-    },
-    [interactionMode, mouseDownPos, dragStart, rotation, hasDragged],
-  );
-
-  const handleMouseUp = useCallback(() => {
-    setMouseDownPos(null);
-    setIsDragging(false);
-    setTimeout(() => setHasDragged(false), 50);
-  }, []);
+  };
+  const closePairRef = useRef(closePair);
+  closePairRef.current = closePair;
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1387,18 +986,12 @@ export function Hypercube3D({
         return;
       }
 
+      // One step back at a time.
       if (e.key === "Escape") {
-        if (interactionMode === "explore") {
-          // Exit explore mode, return to default orientation
-          exitExploreMode();
-        } else if (selectedStar) {
-          setSelectedStar(null);
-          setReflecting(false);
-        } else if (focusedFaceIndex !== null || isCoreSelected) {
-          // Clear selection in default mode
-          returnToDefault();
-        }
-        return;
+        if (connecting) setConnecting(null);
+        else if (pair) closePairRef.current();
+        else if (selectedStar) setSelectedStar(null);
+        else if (focusedFaceIndex !== null || isCoreSelected) returnToDefault();
       }
     };
 
@@ -1407,16 +1000,8 @@ export function Hypercube3D({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    selectFace,
-    focusCore,
-    interactionMode,
-    returnToDefault,
-    exitExploreMode,
-    focusedFaceIndex,
-    isCoreSelected,
-    selectedStar,
-  ]);
+  }, [selectFace, focusCore, returnToDefault, focusedFaceIndex, isCoreSelected, selectedStar, connecting, pair]);
+
 
   const getTaggedElementsForFace = useMemo(() => {
     const allElements = project?.canvasLayout?.elements || [];
@@ -1432,136 +1017,31 @@ export function Hypercube3D({
     };
   }, [project?.canvasLayout?.elements]);
 
-  // ─── Geometric Resonance ──────────────────────────────────────────────
-  // Each of the 12 cube edges is the relationship between its two adjacent
-  // faces. resonance = elements whose EFFECTIVE tags (own + inherited from any
-  // ancestor container, so container contents count through their parent)
-  // include BOTH faces' tags. Same element pool the face views use (all canvas
-  // elements incl. board nodes). Memoized on the element list, NOT per frame —
-  // effective tag sets are computed once, then reused across all 12 edges.
+  // What holds the core up, and what each two faces have in common.
+  const elements: CanvasElement[] = project?.canvasLayout?.elements || NO_ELEMENTS;
+  const support = useMemo(() => (project ? readSupport(project) : null), [project]);
   const resonance = useMemo(() => {
-    const allElements: CanvasElement[] = project?.canvasLayout?.elements || [];
-    const byId = new Map<string, CanvasElement>(
-      allElements.map((el) => [el.id, el] as [string, CanvasElement]),
-    );
-    // One effective-tag Set per element (walks container inheritance once).
-    const effTags = allElements.map(
-      (el) => new Set<HypercubeFaceTag>(getEffectiveHypercubeTags(el, byId)),
-    );
-    // How many elements sit on each face (drives the "unexamined" dashed hint).
-    const faceCount = CUBE_FACES.map((face) => {
-      const tag = SECTION_TO_TAG[face.id];
-      return effTags.reduce((n, t) => (t.has(tag) ? n + 1 : n), 0);
-    });
-
-    const edges = EDGE_ADJACENT_FACES.map(([faceA, faceB]) => {
-      const tagA = SECTION_TO_TAG[CUBE_FACES[faceA].id];
-      const tagB = SECTION_TO_TAG[CUBE_FACES[faceB].id];
-      const shared: CanvasElement[] = [];
-      allElements.forEach((el, i) => {
-        const t = effTags[i];
-        if (t.has(tagA) && t.has(tagB)) shared.push(el);
-      });
-      return {
-        faceA,
-        faceB,
-        count: shared.length,
-        shared,
-        aCount: faceCount[faceA],
-        bCount: faceCount[faceB],
-        bothNonEmpty: faceCount[faceA] > 0 && faceCount[faceB] > 0,
-        hue: blendHue(CUBE_FACES[faceA].tint.hue, CUBE_FACES[faceB].tint.hue),
-      };
-    });
-
-    const maxCount = edges.reduce((m, e) => Math.max(m, e.count), 0);
-    return { edges, maxCount };
-  }, [project?.canvasLayout?.elements]);
-
-  // Edge Resonance: select an edge and swing the cube so that edge is centered
-  // toward the viewer (both faces angled like an opened book). Targets are
-  // normalized to the nearest coterminal angle so the turn never exceeds 180°.
-  const selectEdge = useCallback(
-    (idx: number) => {
-      // First edge click dismisses the coaching note.
-      setShowEdgeHint(false);
-      if (selectedEdgeIndex === idx) {
-        setSelectedEdgeIndex(null);
-        return;
-      }
-      setSelectedEdgeIndex(idx);
-      const rot = getRotationForEdge(idx);
-      const current = rotation.get();
-      setTargetRotation({
-        x: current.x + normalizeAngle(rot.x - current.x),
-        y: current.y + normalizeAngle(rot.y - current.y),
-      });
-      setIsAnimating(true);
-    },
-    [selectedEdgeIndex, rotation],
-  );
-
-  // Call /api/ai/edge-insight for the open edge. The user's hypothesis (if
-  // written) rides along in every mode and is echoed back in the results.
-  const runEdgeInsight = useCallback(
-    async (mode: EdgeInsightMode) => {
-      const edge = selectedEdgeIndex !== null ? resonance.edges[selectedEdgeIndex] : null;
-      if (!edge || edgeInsightLoading) return;
-      setEdgeInsightLoading(true);
-      setEdgeInsightError(null);
-      setEdgeInsightMode(mode);
-      try {
-        const res = await requestEdgeInsight({
-          faceA: CUBE_FACES[edge.faceA].label,
-          faceB: CUBE_FACES[edge.faceB].label,
-          aCount: edge.aCount,
-          bCount: edge.bCount,
-          shared: edge.shared,
-          hypothesis: edgeHypothesis.trim() || undefined,
-          mode,
-        });
-        if (res.success && res.insight) {
-          setEdgeInsight(res.insight);
-          setRevealedHypothesis(edgeHypothesis.trim());
-        } else {
-          setEdgeInsightError(res.error || "Analysis failed. Try again.");
-        }
-      } finally {
-        setEdgeInsightLoading(false);
-      }
-    },
-    [selectedEdgeIndex, resonance.edges, edgeHypothesis, edgeInsightLoading],
-  );
+    const edges = EDGE_ADJACENT_FACES.map(([faceA, faceB]) => ({
+      faceA,
+      faceB,
+      count: support?.shared.get(pairKey(faceA, faceB))?.length ?? 0,
+      hue: blendHue(CUBE_FACES[faceA].tint.hue, CUBE_FACES[faceB].tint.hue),
+    }));
+    return { edges, maxCount: Math.max(0, ...edges.map((e) => e.count)) };
+  }, [support]);
+  const onFace = support?.faces.map((f) => f.total) ?? [];
+  const weakest = support ? weakestPair(onFace, support.shared) : null;
+  const weakestAfter = support && pair ? weakestPair(onFace, support.shared, pairKey(pair[0], pair[1])) : null;
 
   const focusedFace =
     focusedFaceIndex !== null ? CUBE_FACES[focusedFaceIndex] : null;
-  // Geometric Resonance: the edge whose panel is open (null-safe index access).
-  const selectedEdge =
-    selectedEdgeIndex !== null ? resonance.edges[selectedEdgeIndex] : null;
   const chatAccentHue = focusedFace?.tint.hue ?? (isCoreSelected ? 195 : 220);
   const focusedFaceTag = focusedFace ? SECTION_TO_TAG[focusedFace.id] : null;
-  const coreFaceTag: HypercubeFaceTag = "Core";
-  const activeFaceTag = focusedFaceTag ?? (isCoreSelected ? coreFaceTag : null);
-  const focusedTaggedElements = focusedFaceTag
-    ? getTaggedElementsForFace(focusedFaceTag)
-    : [];
-  const coreTaggedElements = isCoreSelected
-    ? getTaggedElementsForFace(coreFaceTag)
-    : [];
-  const activeTaggedElements = focusedFaceTag ? focusedTaggedElements : coreTaggedElements;
+  const focusedTaggedElements: CanvasElement[] = focusedFaceTag ? getTaggedElementsForFace(focusedFaceTag) : NO_ELEMENTS;
+  const coreTaggedElements: CanvasElement[] = isCoreSelected ? getTaggedElementsForFace("Core") : NO_ELEMENTS;
+  const activeTaggedElements: CanvasElement[] = focusedFaceTag ? focusedTaggedElements : coreTaggedElements;
+  const taggedNames = activeTaggedElements.map((element) => ({ element, name: elementName(element) }));
 
-  // Generate rich previews for tagged elements
-  const focusedElementPreviews = useMemo(() => {
-    return activeTaggedElements.map((el: any) =>
-      getElementPreview(el, project),
-    );
-  }, [activeTaggedElements, project]);
-
-  useEffect(() => {
-    if ((!focusedFace && !isCoreSelected) || focusedElementPreviews.length === 0) {
-      setIsTaggedListOpen(false);
-    }
-  }, [focusedFace, isCoreSelected, focusedElementPreviews.length]);
 
   // Generate face summary
   const faceSummary = useMemo(() => {
@@ -1569,28 +1049,136 @@ export function Hypercube3D({
     return generateFaceSummary(focusedFace, project, focusedTaggedElements);
   }, [focusedFace, project, focusedTaggedElements]);
 
-  const isDefaultView =
-    interactionMode === "default" && focusedFaceIndex === null && !isCoreSelected && !isGeneralChatActive;
+  const isDefaultView = focusedFaceIndex === null && !isCoreSelected && !isGeneralChatActive;
   const isDefaultViewRef = useRef(isDefaultView);
   isDefaultViewRef.current = isDefaultView;
 
   // The insights drawer and chat open with the click; the cube docks behind them.
-  const hasSelection = focusedFaceIndex !== null || isCoreSelected || isGeneralChatActive;
+  const hasSelection = !isDefaultView;
 
+  // By itself the drawer only opens where it leaves room for the cube.
+  const isPanelOpen = drawerChoice ?? workLayout(sceneSize.width, sceneSize.height, true).roomy;
   const layout = useMemo(() => workLayout(sceneSize.width, sceneSize.height, isPanelOpen), [sceneSize, isPanelOpen]);
-  const isWorking = hasSelection && interactionMode === "default";
+  const home = useMemo(() => homeLayout(sceneSize.width, sceneSize.height, pair !== null), [sceneSize, pair]);
+  const isWorking = hasSelection;
+  const namesShown = isDefaultView && !home.compact;
+  // On a phone the open panel covers the cube.
+  const canTurn = isWorking ? layout.roomy : !(home.phone && pair);
 
   const cubePosition = useMemo(() => {
+    if (!isWorking) return { ...home.cube, scale: Math.round(home.cube.scale * zoom * 100) / 100 };
     // Beside the chat: as large as the space between the rail and the chat allows.
-    if (isWorking) {
-      if (!layout.roomy) return { scale: 0.4, x: "calc(100% - 180px)", y: "140px" };
-      // At its resting tilt the cube is wider corner to corner than a face seen straight on.
-      const faceOn = focusedFaceIndex !== null || firstLit !== null;
-      return faceOn ? layout.cube : { ...layout.cube, scale: Math.round(layout.cube.scale * 72) / 100 };
+    if (!layout.roomy) return { scale: 0.4, x: "calc(100% - 180px)", y: "140px" };
+    // At its resting tilt the cube is wider corner to corner than a face seen straight on.
+    const faceOn = focusedFaceIndex !== null || firstLit !== null;
+    return faceOn ? layout.cube : { ...layout.cube, scale: Math.round(layout.cube.scale * 78) / 100 };
+  }, [isWorking, layout, home, zoom, focusedFaceIndex, firstLit]);
+  // Zooming follows the wheel; everything else glides.
+  const moveMs = zooming ? Math.min(dockMs, 120) : dockMs;
+
+  // ── Turning the cube, and choosing on it ──
+  const pointOn = (e: { clientX: number; clientY: number }) => {
+    const box = sceneRef.current!.getBoundingClientRect();
+    const at = (from: number, middle: string) => (from - parseFloat(middle)) / cubePosition.scale + 400;
+    return { x: at(e.clientX - box.left, cubePosition.x), y: at(e.clientY - box.top, cubePosition.y) };
+  };
+  const hitAt = (e: { clientX: number; clientY: number }, touch: boolean) => {
+    const { x, y } = pointOn(e);
+    return hitCube(rotation.get(), x, y, (touch ? 16 : 8) / cubePosition.scale);
+  };
+  const onPanel = (e: { target: EventTarget }) => !!(e.target as HTMLElement).closest(".hypercube-ui-panel, input, textarea");
+  const dragRef = useRef<{ id: number; startX: number; startY: number; x: number; y: number; moved: boolean } | null>(null);
+  // Letting go after a turn also clicks whatever is there.
+  const justTurnedRef = useRef(false);
+
+  const startTurn = (e: React.PointerEvent) => {
+    justTurnedRef.current = false;
+    if (!canTurn || e.button !== 0 || !e.isPrimary || onPanel(e)) return;
+    dragRef.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+  };
+  const turn = (e: React.PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag) {
+      if (e.pointerType === "touch") return;
+      // With a face open, the stars in it are what is pointed at.
+      const hit = !canTurn || focusedFaceIndex !== null || onPanel(e) || previewFace !== null ? null : hitAt(e, false);
+      setHover((was) => (JSON.stringify(was) === JSON.stringify(hit) ? was : hit));
+      return;
     }
-    const scale = interactionMode === "explore" ? 0.85 * exploreZoom : defaultCubeScale(sceneSize.height);
-    return { scale, x: "50%", y: "50%" };
-  }, [isWorking, layout, focusedFaceIndex, firstLit, interactionMode, exploreZoom, sceneSize.height]);
+    if (drag.id !== e.pointerId) return;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < DRAG_THRESHOLD) return;
+      drag.moved = true;
+      sceneRef.current?.setPointerCapture(e.pointerId);
+      setIsDragging(true);
+      setIsAnimating(false);
+      setHover(null);
+      noteTurned();
+    }
+    const now = rotation.get();
+    const next = { x: clampRotationX(now.x - (e.clientY - drag.y) * TURN_SPEED), y: now.y + (e.clientX - drag.x) * TURN_SPEED };
+    rotation.set(next);
+    homeRotationRef.current = next;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  };
+  const endTurn = (e: React.PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    dragRef.current = null;
+    if (!drag.moved) return;
+    justTurnedRef.current = true;
+    setIsDragging(false);
+    // An open face gives way to whichever one was turned to the front.
+    if (focusedFaceIndex !== null) selectFace(getFrontFaceFromRotation(rotation.get().x, rotation.get().y));
+    else setResting(true);
+  };
+  const clickCube = (e: React.MouseEvent) => {
+    if (justTurnedRef.current) {
+      justTurnedRef.current = false;
+      return;
+    }
+    if (!canTurn || onPanel(e)) return;
+    if (selectedStar || focusedFaceIndex !== null) {
+      setSelectedStar(null);
+      setOpenList(null);
+      return;
+    }
+    const hit = hitAt(e, (e.nativeEvent as PointerEvent).pointerType === "touch");
+    if (!hit) return;
+    noteTurned();
+    if (hit.kind === "face") selectFace(hit.face);
+    else openPair(EDGE_ADJACENT_FACES[hit.edge][0], EDGE_ADJACENT_FACES[hit.edge][1]);
+  };
+  // It rests where it was left before it starts turning by itself again.
+  useEffect(() => {
+    if (!resting || hover) return;
+    const timer = setTimeout(() => setResting(false), REST_MS);
+    return () => clearTimeout(timer);
+  }, [resting, hover]);
+  useEffect(() => setHover(null), [focusedFaceIndex, isCoreSelected, isGeneralChatActive, pair]);
+
+  // Not a React handler, because those can't keep the page from zooming on a trackpad pinch.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || !isDefaultView) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const onWheel = (e: WheelEvent) => {
+      if (onPanel(e as unknown as { target: EventTarget })) return;
+      e.preventDefault();
+      setZooming(true);
+      setZoom((was) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, was - Math.sign(e.deltaY) * 0.06)));
+      clearTimeout(timer);
+      timer = setTimeout(() => setZooming(false), 250);
+    };
+    scene.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      clearTimeout(timer);
+      setZooming(false);
+      scene.removeEventListener("wheel", onWheel);
+    };
+  }, [isDefaultView]);
+
 
   // What the design is made of, in 3D. The drawn cube is complete without it, so it
   // arrives when it is ready and leaves if the device can't keep up.
@@ -1619,15 +1207,18 @@ export function Hypercube3D({
     setSelectedStar(null);
     setPointedStar(null);
     setShowLoose(false);
-    setReflecting(false);
+    setOpenList(null);
     setListQuery("");
   }, [insideFace, currentChatKey]);
   // Selected things can be deleted, or folded away, while they are selected.
   const selected = useMemo(() => (LivingFace && constellation && selectedStar && focusOn(constellation, selectedStar) ? selectedStar : null), [LivingFace, constellation, selectedStar]);
   // A card folded into its container is pointed at there.
-  const pointed = isTaggedListOpen && !selected && pointedStar
-    ? constellation?.stars.find((s) => s.id === pointedStar || s.holds.some((h) => h.id === pointedStar))?.id
-    : undefined;
+  const starFor = (id: string | null) => (id ? constellation?.stars.find((s) => s.id === id || s.holds.some((h) => h.id === id))?.id : undefined);
+  const pointed = openList === "tagged" && !selected ? starFor(pointedStar) : undefined;
+  const connectedStar = starFor(connecting);
+  const pairStar = !pair || !constellation ? undefined
+    : constellation.face === null ? constellation.links.find((l) => l.id === `bridge|${pairKey(pair[0], pair[1])}`)?.id
+    : starFor(faceId(pair[0] === constellation.face ? pair[1] : pair[0]));
   const openElement = (id: string) => {
     const element = project?.canvasLayout?.elements?.find((el: CanvasElement) => el.id === id);
     if (element && onPreviewElement) onPreviewElement(element);
@@ -1638,33 +1229,74 @@ export function Hypercube3D({
     else if (star.id === CORE_ID) onCoreClick();
     else onSelectSection(CUBE_FACES[star.face].id);
   };
-  const [draft, setDraft] = useState<(AssistantDraft & { id: string }) | undefined>();
+  const [draft, setDraft] = useState<(AssistantDraft & { id: string; send?: boolean }) | undefined>();
   const askStar = (star: Star) => setDraft({ id: uuidv4(), ...askAboutStar(star, project?.canvasLayout?.elements || []) });
   const askLink = (link: StarLink) => setDraft({ id: uuidv4(), ...askAboutLink(link, constellation!.stars, project?.canvasLayout?.elements || []) });
   const { access: canvasAccess } = useCanvasPermissions(project?.id ?? null);
-  const canReflect = canvasAccess?.canEdit ?? true;
+  const canConnect = canvasAccess?.canEdit ?? true;
   const core = project ? coreText(project) : "";
-  const toReflect = constellation?.toReflect ?? [];
-  const reflectOn = (id: string) => {
+  const toConnect = (insideFace !== null ? constellation?.toReflect : support?.toReflect) ?? NO_ONE;
+  const connect = (id: string) => {
+    const faces = support?.standing.get(id)?.faces ?? [];
+    if (faces.length === 0) return;
+    // Seen on the open face when it is there, else on its own.
+    if (focusedFaceIndex === null || !faces.includes(focusedFaceIndex)) selectFace(faces[0]);
+    setPair(null);
     setShowLoose(false);
-    // Without a core there is nothing to connect to yet.
-    if (!core) {
-      onCoreClick();
-      return;
-    }
-    setSelectedStar(id);
-    setReflecting(true);
+    setOpenList(null);
+    setSelectedStar(null);
+    setConnecting(id);
   };
-  const reflectStar = reflecting ? constellation?.stars.find((s) => s.id === selectedStar && s.kind === "element") : undefined;
   const selectStar = (id: string | null) => {
-    setReflecting(false);
+    const star = constellation?.stars.find((s) => s.id === id);
+    const link = constellation?.links.find((l) => l.id === id);
+    const from = link && constellation!.stars.find((s) => s.id === link.from);
+    const to = link && constellation!.stars.find((s) => s.id === link.to);
+    if (star?.kind === "element") return connect(star.id);
+    if (star?.kind === "face" && focusedFaceIndex !== null) return openPair(focusedFaceIndex, star.toFace!);
+    if (from?.kind === "element" && to?.id === CORE_ID) return connect(from.id);
+    if (link?.kind === "bridge") return openPair(from!.toFace!, to!.toFace!);
+    if (link?.kind === "face" && focusedFaceIndex !== null) return openPair(focusedFaceIndex, to!.toFace!);
+    setConnecting(null);
+    setPair(null);
+    setOpenList(null);
     setSelectedStar(id);
   };
   const keepWhy = (id: string, why: string) =>
     useCXDStore.getState().updateCanvasElement(id, { coreLink: { why, core, at: new Date().toISOString() } });
-  const listed = listQuery.trim()
-    ? focusedElementPreviews.filter((p: ElementPreview) => p.title.toLowerCase().includes(listQuery.trim().toLowerCase()))
-    : focusedElementPreviews;
+  const keepPair = (a: number, b: number, words: string) => {
+    const escaped = words.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const between = `${CUBE_FACES[a].label} ↔ ${CUBE_FACES[b].label}`;
+    // Short enough, the thought is its own title.
+    const short = words.length <= 80 && !words.includes("\n");
+    // It sits on both faces, so the thought is itself what joins them.
+    const card: FreeformElement = {
+      id: uuidv4(),
+      type: "freeform",
+      cardType: "note",
+      noteTitle: short ? words : between,
+      noteBody: short ? `<p>${between}</p>` : `<p>${escaped.replace(/\n+/g, "</p><p>")}</p>`,
+      content: "",
+      // Waits in the Inbox, so the place is decided when it is taken out.
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 300,
+      zIndex: Date.now() + Math.random(),
+      emoji: "🔗",
+      hypercubeTags: [SECTION_TO_TAG[CUBE_FACES[a].id], SECTION_TO_TAG[CUBE_FACES[b].id]],
+      inInbox: true,
+      style: { bgColor: "linear-gradient(135deg, #2A0A3D 0%, #4B1B6B 50%, #0B2C5A 100%)", textColor: "#ffffff" },
+    };
+    useCXDStore.getState().addCanvasElements([card]);
+  };
+  const askHere = (text: string) => {
+    openGeneralChat();
+    setDraft({ id: uuidv4(), text, tags: [], send: true });
+  };
+  const listed = listQuery.trim() ? taggedNames.filter((t) => t.name.toLowerCase().includes(listQuery.trim().toLowerCase())) : taggedNames;
+  const listHue = focusedFace ? focusedFace.tint.hue : 270;
+  const heldShare = support && support.total > 0 ? Math.round((support.held / support.total) * 100) : 0;
 
   // One suggestion for where to start, shown while nothing is open.
   const projectId = project?.id;
@@ -1675,7 +1307,9 @@ export function Hypercube3D({
   const workOnStep = () => {
     if (!step) return;
     if (!step.ask) {
-      enterExploreMode();
+      if (canConnect && core && toConnect.length > 0) connect(toConnect[0].id);
+      else if (weakest) openPair(weakest[0], weakest[1]);
+      else focusCore();
       return;
     }
     setSelectedStageId(step.stageId ?? null);
@@ -1685,119 +1319,184 @@ export function Hypercube3D({
     setPendingInsightContext({ issueSummary: step.text, dataPoints: {}, suggestedQuestions: [step.ask], relatedFaceIds: [], userQuestion: step.ask } as EnrichedDiagnostic["chatContext"]);
   };
 
-  // Keep directional arrows aligned with the projected minimap cube center.
-  const minimapVisualCenterOffset = useMemo(() => {
-    if (
-      interactionMode !== "default" ||
-      (focusedFaceIndex === null && !isCoreSelected)
-    ) {
-      return { x: 0, y: 0 };
+
+  // Where to begin: the next step, what has no reason yet, and the two faces with least between them.
+  const suggestions: Suggestion[] = [];
+  if (step && !selectedStage && (step.ask || !weakest)) {
+    suggestions.push({
+      id: "step", text: step.text, action: step.ask ? "Work on it" : "Show me", color: step.faceId ? stageFaceColor(step.faceId) : "#ffffff",
+      title: step.ask ? "Opens this face with a request you can edit before sending" : "Opens a connection to think about", onClick: workOnStep,
+    });
+  }
+  if (isDefaultView && canConnect && toConnect.length > 0) {
+    suggestions.push(core
+      ? { id: "connect", text: `${toConnect.length === 1 ? "1 element isn't" : `${toConnect.length} elements aren't`} tied to your core`, action: "Connect", color: stageFaceColor("intentionCore"), title: "One question at a time, in your own words", onClick: () => connect(toConnect[0].id) }
+      : { id: "core", text: "Your core isn't written yet", action: "Write it", color: stageFaceColor("intentionCore"), title: "The one thing everything here should serve", onClick: onCoreClick });
+  }
+  if (isDefaultView && weakest) {
+    const [a, b] = weakest;
+    const count = support?.shared.get(pairKey(a, b))?.length ?? 0;
+    suggestions.push({
+      id: "pair", text: `${CUBE_FACES[a].shortLabel} and ${CUBE_FACES[b].shortLabel} share ${count === 0 ? "nothing yet" : count === 1 ? "1 element" : `${count} elements`}`,
+      action: "Look", color: `linear-gradient(90deg, ${faceColor(a)}, ${faceColor(b)})`, title: "How these two faces shape each other", onClick: () => openPair(a, b),
+    });
+  }
+
+  const askPair = (a: number, b: number) => {
+    const shared = support?.shared.get(pairKey(a, b)) ?? [];
+    if (!hasSelection) openGeneralChat();
+    setPair(null);
+    setDraft({ id: uuidv4(), ...askAboutPair([a, b], shared, elements) });
+  };
+  const connectedElement = connecting ? elements.find((el) => el.id === connecting) : undefined;
+  const others = toConnect.filter((t) => t.id !== connecting);
+  const panel = !project || !support ? null : connectedElement ? {
+    key: "element",
+    content: (
+      <ElementConnection
+        project={project}
+        element={connectedElement}
+        face={focusedFaceIndex ?? support.standing.get(connectedElement.id)?.faces[0] ?? 0}
+        support={support}
+        canEdit={canConnect}
+        next={others.length > 0 ? { id: others[0].id, left: others.length } : null}
+        onKeep={(why) => keepWhy(connectedElement.id, why)}
+        onNext={connect}
+        onClose={() => setConnecting(null)}
+        onOpen={() => openElement(connectedElement.id)}
+        onEditCore={onCoreClick}
+        onAsk={() => {
+          setConnecting(null);
+          const star = constellation?.stars.find((s) => s.id === connectedElement.id);
+          setDraft({ id: uuidv4(), ...(star ? askAboutStar(star, elements) : { text: `About ${elementName(connectedElement)}: `, tags: [] }) });
+        }}
+      />
+    ),
+  } : pair ? {
+    key: "pair",
+    content: (
+      <FaceConnection
+        key={pairKey(pair[0], pair[1])}
+        project={project}
+        pair={pair}
+        essence={(f) => FACE_BLURBS[CUBE_FACES[f].id].essence}
+        summary={(f) => generateFaceSummary(CUBE_FACES[f], project, getTaggedElementsForFace(SECTION_TO_TAG[CUBE_FACES[f].id]))}
+        support={support}
+        canEdit={canConnect}
+        onKeep={(words) => keepPair(pair[0], pair[1], words)}
+        onNext={weakestAfter ? () => openPair(weakestAfter[0], weakestAfter[1]) : null}
+        onGoToFace={selectFace}
+        onOpenElement={openElement}
+        onAsk={() => askPair(pair[0], pair[1])}
+        onClose={closePair}
+      />
+    ),
+  } : null;
+
+  // Pointed at from the rail or on the cube itself: a face, an edge or the core.
+  const asideFace = previewFace ?? (hover?.kind === "face" ? hover.face : null);
+  const asideFor = previewCore ? "core" : asideFace !== null ? CUBE_FACES[asideFace].id : hover?.kind === "edge" ? `edge-${hover.edge}` : null;
+  const renderAside = () => {
+    const cardStyle = (hue: number): React.CSSProperties => ({
+      background: `linear-gradient(160deg, hsl(${hue} 35% 12% / 0.88), hsl(${hue} 30% 5% / 0.88))`,
+      borderColor: `hsl(${hue} 55% 55% / 0.45)`,
+      boxShadow: `0 0 40px hsl(${hue} 70% 55% / 0.18), inset 0 1px 1px hsl(${hue} 70% 70% / 0.15)`,
+    });
+    const card = "rounded-2xl border p-5 backdrop-blur-md";
+    if (previewCore) {
+      return (
+        <div className={card} style={cardStyle(270)}>
+          <h3 className="text-base font-semibold leading-tight text-violet-100">Core</h3>
+          <p className="mt-2 line-clamp-6 whitespace-pre-line text-sm leading-relaxed text-white/85">{core.split(" / ").join("\n") || "Not written yet. It is the one thing everything here should serve."}</p>
+          {support && support.total > 0 && (
+            <div className="mt-4 flex items-center gap-3 border-t border-white/10 pt-4">
+              <SupportRing support={support} size={72} />
+              <p className="text-xs leading-relaxed text-white/75">{heldText(support.total, support.held)}. Each arc is a face.</p>
+            </div>
+          )}
+        </div>
+      );
     }
-
-    // Measured where the cube settles, so the arrows don't track every frame.
-    const corners = projectCorners(OUTER_SIZE, targetRotation);
-    const centroid = corners.reduce(
-      (acc, corner) => ({ x: acc.x + corner.x, y: acc.y + corner.y }),
-      { x: 0, y: 0 },
-    );
-    const centerX = centroid.x / corners.length;
-    const centerY = centroid.y / corners.length;
-
-    return {
-      x: (centerX - 400) * cubePosition.scale,
-      y: (centerY - 400) * cubePosition.scale,
-    };
-  }, [
-    interactionMode,
-    focusedFaceIndex,
-    isCoreSelected,
-    targetRotation,
-    cubePosition.scale,
-  ]);
-
-  // Default view = nothing selected and not exploring: the cube is large and
-  // centred, the face rail hugs it, and the two primary actions sit above it.
-  // Opening any chat (or Explore) docks them back into the rail.
-  const renderGeneralButton = (pill: boolean) => (
-    <button
-            data-tour-id="map-cyberdelic-tab"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (hasDragged) return;
-              openGeneralChat();
-            }}
-            className={cn(
-              "group relative flex items-center h-12 rounded-full border transition-all duration-300",
-              isGeneralChatActive && "z-10",
-              !isGeneralChatActive && focusedFaceIndex !== null && "opacity-50",
-              "hover:opacity-100 hover:z-10",
-            )}
-            style={{
-              background: "linear-gradient(135deg, hsl(220 30% 12%) 0%, hsl(220 25% 8%) 50%, hsl(220 20% 5%) 100%)",
-              borderColor: isGeneralChatActive
-                ? "hsl(220 60% 60%)"
-                : "hsl(220 20% 25%)",
-              boxShadow: isGeneralChatActive
-                ? "0 0 25px hsl(220 60% 60% / 0.5), 0 0 50px hsl(220 60% 60% / 0.25), inset 0 1px 1px hsl(220 60% 60% / 0.2)"
-                : "inset 0 1px 1px hsl(220 20% 20% / 0.3)",
-            }}
-            title="Cyberdelic Assistant"
+    if (asideFace === null) {
+      if (hover?.kind !== "edge") return null;
+      const [a, b] = EDGE_ADJACENT_FACES[hover.edge];
+      const shared = support?.shared.get(pairKey(a, b)) ?? [];
+      return (
+        <div className={card} style={cardStyle(Math.round(blendHue(CUBE_FACES[a].tint.hue, CUBE_FACES[b].tint.hue)))}>
+          <h3 className="text-base font-semibold leading-snug">
+            <span style={{ color: faceColor(a) }}>{CUBE_FACES[a].shortLabel}</span> <span className="font-normal text-white/60">and</span> <span style={{ color: faceColor(b) }}>{CUBE_FACES[b].shortLabel}</span>
+          </h3>
+          <p className="mt-2 text-sm leading-relaxed text-white/80">{relationOf(a, b)}</p>
+          <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-relaxed text-white/65">
+            {shared.length === 0 ? "Nothing sits on both yet." : `${shared.length} on both: ${shared.slice(0, 2).map((s) => s.label).join(", ")}${shared.length > 2 ? ` and ${shared.length - 2} more` : ""}.`}
+          </p>
+        </div>
+      );
+    }
+    const face = CUBE_FACES[asideFace];
+    const blurb = FACE_BLURBS[face.id];
+    const hue = face.id === "realityPlanes" ? 286 : face.tint.hue;
+    const Icon = FACE_ICONS[face.id] || Box;
+    const count = faceVisuals[face.id].elementCount;
+    return (
+      <div className={card} style={cardStyle(hue)}>
+        <div className="flex items-center gap-3">
+          <span
+            className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full border"
+            style={{ borderColor: `hsl(${hue} 55% 55% / 0.6)`, background: `hsl(${hue} 40% 10%)`, boxShadow: `0 0 20px hsl(${hue} 70% 55% / 0.35)` }}
           >
-            <span className="w-12 h-12 shrink-0 flex items-center justify-center">
-              <NextImage
-                src="/images/CXD Logo 2.png"
-                alt="AI"
-                width={28}
-                height={28}
-                className={cn(
-                  "w-7 h-7 object-contain transition-all duration-300",
-                  isGeneralChatActive ? "opacity-100" : "opacity-85",
-                )}
-              />
-            </span>
-            <span
-              className={cn(
-                "overflow-hidden whitespace-nowrap text-xs font-bold uppercase tracking-wide transition-all duration-300 ease-out",
-                pill
-                  ? "max-w-[240px] pr-4 opacity-100"
-                  : "max-w-0 opacity-0 group-hover:max-w-[160px] group-hover:pr-4 group-hover:opacity-100",
-              )}
-              style={{ color: "hsl(220 60% 72%)" }}
-            >
-              {pill ? "Cyberdelic Assistant" : "Assistant"}
-            </span>
-          </button>
-  );
-  const renderExploreButton = (pill: boolean) => (
+            <Icon className="h-5 w-5" style={{ color: `hsl(${hue} 80% 75%)` }} />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold leading-tight" style={{ color: `hsl(${hue} 70% 88%)` }}>{face.label}</h3>
+            <p className="mt-0.5 text-xs" style={{ color: `hsl(${hue} 50% 70%)` }}>{face.semanticRole}</p>
+          </div>
+        </div>
+        <p className="mt-4 text-sm leading-relaxed text-white/80">{blurb?.essence}</p>
+        <p className="mt-3 border-t pt-3 text-sm leading-relaxed text-white/65" style={{ borderColor: `hsl(${hue} 40% 40% / 0.3)` }}>{blurb?.impact}</p>
+        <p className="mt-3 text-xs text-white/60">
+          {selectedStage && activeStageFaces?.[face.id as StageFaceId]
+            ? `${selectedStage.name}: ${activeStageFaces[face.id as StageFaceId].summary}`
+            : `${Math.round(faceVisuals[face.id].completion * 100)}% developed`} · {count > 0 ? `${count} tagged element${count === 1 ? "" : "s"}` : "nothing tagged yet"}
+        </p>
+      </div>
+    );
+  };
+
+  const renderAssistantButton = () => (
     <button
-              onClick={enterExploreMode}
-              className="group relative flex items-center h-12 rounded-full border transition-all duration-300 hover:z-10"
-              style={{
-                background:
-                  "linear-gradient(135deg, hsl(35 40% 12%) 0%, hsl(35 35% 8%) 50%, hsl(35 30% 5%) 100%)",
-                borderColor: "hsl(35 40% 25%)",
-                boxShadow: "inset 0 1px 1px hsl(35 40% 20% / 0.3)",
-              }}
-              title="Enter Edge Resonance to rotate the cube and explore face relationships"
-            >
-              <span className="w-12 h-12 shrink-0 flex items-center justify-center">
-                <Compass className="w-5 h-5 text-amber-400/70 group-hover:text-amber-300 transition-all duration-300 group-hover:scale-110" />
-              </span>
-              <span
-                className={cn(
-                  "overflow-hidden whitespace-nowrap text-xs font-bold uppercase tracking-wide transition-all duration-300 ease-out",
-                  pill
-                    ? "max-w-[220px] pr-4 opacity-100 text-amber-300"
-                    : "max-w-0 opacity-0 group-hover:max-w-[220px] group-hover:pr-4 group-hover:opacity-100 text-amber-400/70 group-hover:text-amber-300",
-                )}
-                style={{
-                  textShadow: "0 0 10px hsl(35 60% 50% / 0.5)",
-                }}
-              >
-                {pill ? "Explore" : "Edge Resonance"}
-              </span>
-            </button>
+      data-tour-id="map-cyberdelic-tab"
+      onClick={(e) => {
+        e.stopPropagation();
+        openGeneralChat();
+      }}
+      className={cn(
+        "group relative flex items-center h-12 rounded-full border transition-all duration-300",
+        isGeneralChatActive && "z-10",
+        !isGeneralChatActive && focusedFaceIndex !== null && "opacity-50",
+        "hover:opacity-100 hover:z-10",
+      )}
+      style={{
+        background: "linear-gradient(135deg, hsl(220 30% 12%) 0%, hsl(220 25% 8%) 50%, hsl(220 20% 5%) 100%)",
+        borderColor: isGeneralChatActive ? "hsl(220 60% 60%)" : "hsl(220 20% 25%)",
+        boxShadow: isGeneralChatActive
+          ? "0 0 25px hsl(220 60% 60% / 0.5), 0 0 50px hsl(220 60% 60% / 0.25), inset 0 1px 1px hsl(220 60% 60% / 0.2)"
+          : "inset 0 1px 1px hsl(220 20% 20% / 0.3)",
+      }}
+      title="Cyberdelic Assistant"
+    >
+      <span className="w-12 h-12 shrink-0 flex items-center justify-center">
+        <NextImage src="/images/CXD Logo 2.png" alt="AI" width={28} height={28} className={cn("w-7 h-7 object-contain transition-all duration-300", isGeneralChatActive ? "opacity-100" : "opacity-85")} />
+      </span>
+      <span
+        className="overflow-hidden whitespace-nowrap text-xs font-bold uppercase tracking-wide transition-all duration-300 ease-out max-w-0 opacity-0 group-hover:max-w-[160px] group-hover:pr-4 group-hover:opacity-100"
+        style={{ color: "hsl(220 60% 72%)" }}
+      >
+        Assistant
+      </span>
+    </button>
   );
+
 
   // Dynamic background based on canvas background preference
   const canvasBackground = project?.canvasBackground || 'radial-gradient(circle at center, #1a0b2e 0%, #000000 100%)';
@@ -1826,56 +1525,55 @@ export function Hypercube3D({
         onAddTask={handleAddInsightTask}
         taskedInsightIds={taskedInsightIds}
         isOpen={isPanelOpen && hasSelection}
-        onToggle={() => setIsPanelOpen(!isPanelOpen)}
+        onToggle={() => {
+          setDrawerChoice(!(isPanelOpen && hasSelection));
+          // Insights are read with something open; from the whole cube, that is the assistant.
+          if (!hasSelection) openGeneralChat();
+        }}
       />
       {/* 3D Scene Container */}
       <div
         ref={sceneRef}
         className={cn(
-          "absolute inset-0 overflow-hidden",
-          interactionMode === "explore"
-            ? isDragging
-              ? "cursor-grabbing"
-              : "cursor-grab"
-            : "cursor-default",
+          "absolute inset-0 touch-none select-none overflow-hidden [&_.hypercube-ui-panel]:select-text",
+          isDragging ? "cursor-grabbing" : hover ? "cursor-pointer" : canTurn ? "cursor-grab" : "cursor-default",
         )}
-        style={{
-          //  background: canvasBackground,
-        }}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-        onWheel={handleWheel}
+        onPointerDown={startTurn}
+        onPointerMove={turn}
+        onPointerUp={endTurn}
+        onPointerCancel={endTurn}
+        onPointerLeave={() => setHover(null)}
+        onClick={clickCube}
       >
         <HypercubeScene
           rotationStore={rotation}
           position={cubePosition}
-          dockMs={dockMs}
-          interactionMode={interactionMode}
-          previewFace={previewFace}
+          dockMs={moveMs}
+          atHome={isDefaultView}
+          named={isDefaultView && !pair && previewFace === null && (hover !== null || isDragging || resting)}
+          previewFace={previewFace ?? (isDefaultView && hover?.kind === "face" ? hover.face : null)}
+          hoveredEdge={hover?.kind === "edge" ? hover.edge : null}
           focusedFaceIndex={focusedFaceIndex}
           isCoreSelected={isCoreSelected}
-          selectedEdgeIndex={selectedEdgeIndex}
+          selectedEdgeIndex={pair && focusedFaceIndex === null ? edgeOf(pair) : null}
           resonance={resonance}
-          faceVisuals={interactionMode === "explore" ? faceVisuals : preview?.visuals ?? shownVisuals}
+          faceVisuals={preview?.visuals ?? shownVisuals}
           litFaces={litFaces}
           glass={!!LivingFace}
-          onSelectEdge={selectEdge}
         />
         {LivingFace && constellation && project && (
           <LivingFace
             rotationStore={rotation}
             position={cubePosition}
-            dockMs={dockMs}
+            dockMs={moveMs}
             still={reduceMotion}
             constellation={constellation}
-            interactive={isWorking && layout.roomy}
+            interactive={isWorking && layout.roomy && !isDragging}
             completion={insideFace === null ? 0.5 : (preview?.visuals ?? shownVisuals)[CUBE_FACES[insideFace].id].completion}
             core={coreWeight(project)}
             working={assistantWorking}
             workingOn={workingOn}
-            focusId={pointed ?? selected ?? (showLoose ? LOOSE : null)}
+            focusId={pointed ?? connectedStar ?? pairStar ?? selected ?? (showLoose ? LOOSE : null)}
             onSelect={selectStar}
             onOpenStar={openStar}
             onGoToFace={selectFace}
@@ -1883,72 +1581,31 @@ export function Hypercube3D({
           />
         )}
 
-        {/* Hover preview: a reminder of what the hovered face is about, in the
-            free space to the right of the cube. */}
+
+        {/* What is pointed at, in the free space beside the cube. */}
         <AnimatePresence mode="wait">
-          {isDefaultView && previewFace !== null && CUBE_FACES[previewFace] && (() => {
-            const face = CUBE_FACES[previewFace];
-            const blurb = FACE_BLURBS[face.id];
-            const hue = face.id === "realityPlanes" ? 286 : face.tint.hue;
-            const Icon = FACE_ICONS[face.id] || Box;
-            const count = faceVisuals[face.id].elementCount;
-            return (
-              // Static wrapper centres vertically; framer owns only the inner slide/fade
-              // (its transform would otherwise override a centring translate).
-              <div
-                key={face.id}
-                className="absolute z-20 top-1/2 -translate-y-1/2 pointer-events-none"
-                // Just right of the cube: same breathing room as the face rail on its left.
-                style={{ left: `calc(50% + ${Math.round(cubePosition.scale * 122 + 120)}px)`, width: "clamp(210px, calc(50% - 340px), 300px)" }}
-              >
+          {isDefaultView && !pair && home.aside && asideFor && (
+            // Static wrapper centres vertically; framer owns only the inner slide/fade
+            // (its transform would otherwise override a centring translate).
+            <div key={asideFor} className="pointer-events-none absolute z-20 -translate-y-1/2" style={{ ...home.aside, top: home.cube.y }}>
               <motion.div
                 initial={{ opacity: 0, x: 24 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: 12 }}
-                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               >
-                <div
-                  className="rounded-2xl border p-5 backdrop-blur-md"
-                  style={{
-                    background: `linear-gradient(160deg, hsl(${hue} 35% 12% / 0.85), hsl(${hue} 30% 5% / 0.85))`,
-                    borderColor: `hsl(${hue} 55% 55% / 0.45)`,
-                    boxShadow: `0 0 40px hsl(${hue} 70% 55% / 0.18), inset 0 1px 1px hsl(${hue} 70% 70% / 0.15)`,
-                  }}
-                >
-                  <div className="flex items-center gap-3">
-                    <span
-                      className="w-12 h-12 rounded-full flex items-center justify-center border"
-                      style={{ borderColor: `hsl(${hue} 55% 55% / 0.6)`, background: `hsl(${hue} 40% 10%)`, boxShadow: `0 0 20px hsl(${hue} 70% 55% / 0.35)` }}
-                    >
-                      <Icon className="w-5 h-5" style={{ color: `hsl(${hue} 80% 75%)` } as React.CSSProperties} />
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-base font-semibold leading-tight" style={{ color: `hsl(${hue} 70% 88%)` }}>{face.label}</h3>
-                      <p className="text-[11px] uppercase tracking-[0.14em] mt-0.5" style={{ color: `hsl(${hue} 50% 65%)` }}>{face.semanticRole}</p>
-                    </div>
-                  </div>
-                  <p className="mt-4 text-sm leading-relaxed text-white/80">{blurb?.essence}</p>
-                  <div className="mt-4 pt-3 border-t" style={{ borderColor: `hsl(${hue} 40% 40% / 0.3)` }}>
-                    <p className="text-[10px] uppercase tracking-[0.16em] mb-1.5" style={{ color: `hsl(${hue} 50% 65%)` }}>How it shapes the whole</p>
-                    <p className="text-sm leading-relaxed text-white/65">{blurb?.impact}</p>
-                  </div>
-                  <p className="mt-4 text-[11px] text-white/45">
-                    {selectedStage && activeStageFaces?.[face.id as StageFaceId]
-                      ? `${selectedStage.name}: ${activeStageFaces[face.id as StageFaceId].summary}`
-                      : `${Math.round(faceVisuals[face.id].completion * 100)}% developed`} · {count > 0 ? `${count} tagged element${count === 1 ? "" : "s"}` : "nothing tagged yet"}
-                  </p>
-                </div>
+                {renderAside()}
               </motion.div>
-              </div>
-            );
-          })()}
+            </div>
+          )}
         </AnimatePresence>
 
+
         {/* The selected stage takes the hover card's place while no face is hovered. */}
-        {isDefaultView && previewFace === null && selectedStage && activeStageFaces && (
+        {isDefaultView && !pair && !asideFor && selectedStage && activeStageFaces && (
           <div
-            className="hypercube-ui-panel chat-scrollbar absolute z-20 top-1/2 max-h-[calc(100%-96px)] -translate-y-1/2 overflow-y-auto"
-            style={{ left: `calc(50% + ${Math.round(cubePosition.scale * 122 + 120)}px)`, width: "clamp(230px, calc(50% - 340px), 300px)" }}
+            className="hypercube-ui-panel chat-scrollbar absolute z-30 max-h-[calc(100%-96px)] overflow-y-auto"
+            style={home.aside ? { ...home.aside, top: home.cube.y, transform: "translateY(-50%)" } : { right: 12, top: 76, width: 280 }}
           >
             <StageCard
               stage={selectedStage}
@@ -1959,79 +1616,55 @@ export function Hypercube3D({
           </div>
         )}
 
-        {interactionMode === "default" && stages.length > 0 && (
+        {stages.length > 0 && (
           <div
             className={cn(
-              "hypercube-ui-panel pointer-events-none absolute bottom-2 z-30 flex justify-center",
+              "hypercube-ui-panel pointer-events-none absolute top-4 z-[35] flex justify-center",
               isWorking && !layout.roomy && "hidden",
             )}
-            style={isWorking ? { left: layout.left - 48, width: layout.right - layout.left + 48 } : { left: 16, right: 16 }}
+            style={isWorking ? { left: layout.left - 36, width: layout.right - layout.left + 36 } : { left: 44, width: home.free - 88 }}
           >
             <div className="pointer-events-auto min-w-0 max-w-full">
-              <StageScrubber stages={stages} faces={preview?.stageFaces ?? stageFaces} selectedId={selectedStage?.id ?? null} onSelect={setSelectedStageId} />
+              <StageScrubber stages={stages} faces={preview?.stageFaces ?? stageFaces} faceId={focusedFace?.id} selectedId={selectedStage?.id ?? null} onSelect={setSelectedStageId} />
             </div>
           </div>
         )}
 
-        {/* Where to start. A selected stage has its own card with the same offer. */}
-        {step && !selectedStage && (
-          <div
-            className="hypercube-ui-panel absolute left-1/2 z-30 flex w-max max-w-[min(560px,calc(100%-32px))] -translate-x-1/2 items-center gap-3 rounded-full border border-white/12 bg-black/60 py-1.5 pl-5 pr-1.5 shadow-xl backdrop-blur-md"
-            style={{ top: `min(calc(50% + ${Math.round(cubePosition.scale * 150 + 24)}px), calc(100% - 112px))` }}
-            data-tour-id="map-next-step"
+        {/* Said once, until it has been done once. */}
+        {isDefaultView && !pair && !hasTurned && (
+          <p
+            className="pointer-events-none absolute z-10 -translate-x-1/2 whitespace-nowrap text-xs text-white/60"
+            style={{ left: home.cube.x, top: `calc(${home.cube.y} + ${Math.round(CUBE_REACH * home.cube.scale + 8)}px)` }}
           >
-            <p className="text-sm leading-snug text-white/90">{step.text}</p>
-            <button
-              type="button"
-              onClick={workOnStep}
-              title={step.ask ? "Opens this face with a request you can edit before sending" : "Opens Edge Resonance"}
-              className="flex-shrink-0 whitespace-nowrap rounded-full bg-violet-500/80 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-violet-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
-            >
-              {step.ask ? "Work on it" : "Explore"}
-            </button>
+            Drag to turn. Click a face or an edge to open it.
+          </p>
+        )}
+
+        {isDefaultView && !(home.phone && pair) && (
+          <div className="hypercube-ui-panel pointer-events-none absolute bottom-4 z-30 flex justify-center" style={{ left: 16, width: home.free - 32 }}>
+            <MapHelper
+              suggestions={suggestions.slice(0, home.free >= 1040 ? 3 : home.phone || home.free >= 700 ? 2 : 1)}
+              placeholder={home.phone ? "Ask about your design" : selectedStage ? `Ask about ${selectedStage.name}, or say what to change` : "Ask about your design, or say what to change"}
+              onAsk={askHere}
+              onOpen={openGeneralChat}
+            />
           </div>
         )}
 
-        {/* Default view: assistant + Explore, side by side above the cube */}
-        {isDefaultView && (
-          <div className="absolute left-1/2 -translate-x-1/2 z-30 flex items-center gap-3" style={{ top: "max(24px, calc(50% - 330px))" }}>
-            <motion.div layoutId="hc-general" layout="position" transition={{ type: "spring", stiffness: 260, damping: 30 }}>
-              {renderGeneralButton(true)}
-            </motion.div>
-            <motion.div layoutId="hc-explore" layout="position" transition={{ type: "spring", stiffness: 260, damping: 30 }}>
-              {renderExploreButton(true)}
-            </motion.div>
-          </div>
-        )}
 
         {/* Face selector — compact vertical rail of icon circles that expand
             on hover (or while selected) to reveal their label. */}
         <div
           // overflow must be fully visible: with overflow-y-auto the browser
-          // forces overflow-x to auto too, clipping the Wizard button's glow.
-          className="absolute top-1/2 -translate-y-1/2 flex flex-col gap-2 z-30 items-start p-2 transition-[left] duration-[900ms] ease-[cubic-bezier(0.55,0,0.2,1)] overflow-visible"
-          style={{
-            // Always visible. Sits just right of the System Insights drawer when
-            // it's open; keeps a small left margin (not flush) when it's hidden.
-            left:
-              // On selecting, the rail glides ONCE to where it will sit beside the
-              // System Insights drawer; the drawer then slides in to meet it.
-              hasSelection
-                ? layout.railLeft - 8
-                : // Default view and Explore: hug the cube (its half-width grows
-                  // with the scale), leaving room for the labels.
-                  `max(12px, calc(50% - ${Math.round(cubePosition.scale * 150 + (isDefaultView ? 250 : 210))}px))`,
-          }}
+          // forces overflow-x to auto too, clipping the buttons' glow.
+          className="hypercube-ui-panel absolute -translate-y-1/2 flex flex-col gap-2 z-30 items-start p-2 transition-[left,top] duration-[900ms] ease-[cubic-bezier(0.55,0,0.2,1)] overflow-visible"
+          // Beside the insights drawer once something is open; the drawer slides in to meet it.
+          style={hasSelection ? { left: layout.railLeft - 8, top: "50%" } : { left: home.railLeft - 8, top: home.cube.y }}
           data-tour-id="map-face-selector"
         >
-          {/* General AI Chat button: in the rail only while a chat/explore view is
-              active; in the default view it lives in the top bar. layoutId lets
-              framer animate it between the two places. */}
-          {!isDefaultView && (
-            <motion.div layoutId="hc-general" layout="position" transition={{ type: "spring", stiffness: 260, damping: 30 }}>
-              {renderGeneralButton(false)}
-            </motion.div>
-          )}
+          {/* The assistant: the bar under the cube until something is open, then here. */}
+          {hasSelection && renderAssistantButton()}
+
 
           {/* Face buttons */}
           {CUBE_FACES.map((face, index) => {
@@ -2068,7 +1701,6 @@ export function Hypercube3D({
                 onMouseLeave={() => previewFaceHover(null)}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (hasDragged) return;
                   if (focusedFaceIndex === index) {
                     onSelectSection(face.id);
                   } else {
@@ -2077,7 +1709,7 @@ export function Hypercube3D({
                 }}
                 className={cn(
                   "group relative flex items-center h-12 rounded-full border transition-all duration-300",
-                  isDefaultView && "w-[184px]",
+                  namesShown && "w-[184px]",
                   isFocused && "z-10",
                   isDimmed && !change && "opacity-50",
                   "hover:opacity-100 hover:z-10",
@@ -2122,7 +1754,7 @@ export function Hypercube3D({
                 <span
                   className={cn(
                     "overflow-hidden whitespace-nowrap text-xs font-bold uppercase tracking-wide transition-all duration-300 ease-out",
-                    isDefaultView
+                    namesShown
                       ? "max-w-[160px] pl-2 opacity-100"
                       : "max-w-0 opacity-0 group-hover:max-w-[160px] group-hover:pr-4 group-hover:opacity-100",
                   )}
@@ -2135,21 +1767,22 @@ export function Hypercube3D({
                 >
                   {face.shortLabel}
                 </span>
-                {isDefaultView && <span className="ml-auto pr-4 text-xs tabular-nums text-white/60">{developed}%</span>}
+                {namesShown && <span className="ml-auto pr-4 text-xs tabular-nums text-white/60">{developed}%</span>}
               </button>
             );
           })}
 
-          {/* Core button */}
+          {/* Core: its ring is how much of the design says how it serves it. */}
           <button
             onClick={(e) => {
               e.stopPropagation();
-              if (hasDragged) return;
               focusCore();
             }}
+            onMouseEnter={() => isDefaultView && setPreviewCore(true)}
+            onMouseLeave={() => setPreviewCore(false)}
             className={cn(
               "group relative flex items-center h-12 rounded-full border transition-all duration-300",
-              isDefaultView && "w-[184px]",
+              namesShown && "w-[184px]",
               isCoreSelected && "z-10",
               "hover:opacity-100 hover:z-10",
             )}
@@ -2164,19 +1797,26 @@ export function Hypercube3D({
                 ? "0 0 25px hsl(270 80% 60% / 0.6), 0 0 50px hsl(270 80% 60% / 0.3), inset 0 1px 1px hsl(270 80% 70% / 0.3)"
                 : "inset 0 1px 1px hsl(270 40% 20% / 0.3)",
             }}
-            title="Focus Core - The inner experience structure"
+            title={`Focus Core. ${support ? heldText(support.total, support.held) : ""}`}
           >
-            <span className="w-12 h-12 shrink-0 flex items-center justify-center">
+            <span className="relative w-12 h-12 shrink-0 flex items-center justify-center">
               <Target
                 className="w-5 h-5 transition-transform duration-300 group-hover:scale-110"
                 style={{ color: isCoreSelected ? "hsl(270 80% 75%)" : "hsl(270 60% 70%)" }}
               />
+              <svg aria-hidden viewBox="0 0 48 48" className="pointer-events-none absolute -left-px -top-px h-12 w-12 -rotate-90">
+                <circle
+                  cx="24" cy="24" r="22.5" fill="none" stroke="hsl(270 80% 75%)" strokeWidth="2.5" strokeLinecap="round"
+                  pathLength={100} strokeDasharray={`${heldShare} 100`} opacity={heldShare > 0 ? 0.9 : 0}
+                  style={{ transition: "stroke-dasharray 0.5s ease" }}
+                />
+              </svg>
             </span>
             <span
               className={cn(
                 "overflow-hidden whitespace-nowrap text-xs font-bold uppercase tracking-wide transition-all duration-300 ease-out",
-                isDefaultView
-                  ? "max-w-[160px] pl-2 pr-4 opacity-100"
+                namesShown
+                  ? "max-w-[160px] pl-2 opacity-100"
                   : "max-w-0 opacity-0 group-hover:max-w-[160px] group-hover:pr-4 group-hover:opacity-100",
               )}
               style={{
@@ -2188,142 +1828,59 @@ export function Hypercube3D({
             >
               Core
             </span>
+            {namesShown && support && support.total > 0 && <span className="ml-auto pr-4 text-xs tabular-nums text-white/60">{support.held}/{support.total}</span>}
           </button>
 
-          {/* Explore mode toggle - moved to end */}
-          {interactionMode !== "explore" ? (
-            isDefaultView ? null : (
-              <motion.div layoutId="hc-explore" layout="position" transition={{ type: "spring", stiffness: 260, damping: 30 }}>
-                {renderExploreButton(false)}
-              </motion.div>
-            )
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={exitExploreMode}
-                className="group relative flex items-center h-12 rounded-full border transition-all duration-300"
-                style={{
-                  background:
-                    "linear-gradient(135deg, hsl(35 50% 15%) 0%, hsl(35 45% 10%) 50%, hsl(35 40% 6%) 100%)",
-                  borderColor: "hsl(35 70% 50%)",
-                  boxShadow:
-                    "0 0 15px hsl(35 70% 50% / 0.4), inset 0 1px 1px hsl(35 70% 60% / 0.3)",
-                }}
-                title="Exit explore mode (Esc)"
-              >
-                <span className="w-12 h-12 shrink-0 flex items-center justify-center">
-                  <X className="w-5 h-5 text-amber-300" />
-                </span>
-                <span className="max-w-0 opacity-0 group-hover:max-w-[160px] group-hover:pr-4 group-hover:opacity-100 overflow-hidden whitespace-nowrap text-xs font-bold uppercase tracking-wide text-amber-300 transition-all duration-300 ease-out">
-                  Exit
-                </span>
-              </button>
 
-              {/* Zoom controls */}
-              <div className="flex flex-col gap-0.5">
-                <button
-                  onClick={() =>
-                    setExploreZoom((prev) => Math.min(MAX_ZOOM, prev + 0.2))
-                  }
-                  className="p-1.5 rounded bg-amber-500/20 border border-amber-400/30 text-amber-300 hover:bg-amber-500/30 hover:scale-110 transition-all"
-                  title="Zoom in"
-                >
-                  <ZoomIn className="w-3 h-3" />
-                </button>
-                <span className="text-[9px] text-amber-300/70 text-center font-medium">
-                  {Math.round(exploreZoom * 100)}%
-                </span>
-                <button
-                  onClick={() =>
-                    setExploreZoom((prev) => Math.max(MIN_ZOOM, prev - 0.2))
-                  }
-                  className="p-1.5 rounded bg-amber-500/20 border border-amber-400/30 text-amber-300 hover:bg-amber-500/30 hover:scale-110 transition-all"
-                  title="Zoom out"
-                >
-                  <ZoomOut className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* v3 Edge Resonance coaching note — centered ABOVE the cube on entering
-            Explore, dismissed on the first edge click (or on exit). */}
-        {interactionMode === "explore" && showEdgeHint && selectedEdgeIndex === null && (
-          <div
-            className="hypercube-ui-panel absolute z-40 left-1/2 top-[12%] -translate-x-1/2 max-w-[280px] pointer-events-none"
+        {/* The four faces next to the open one, on the sides they really are. */}
+        {isWorking && layout.roomy && focusedFaceIndex !== null && firstLit === null && (
+          <nav
+            aria-label="Neighbouring faces"
+            className={cn("hypercube-ui-panel pointer-events-none absolute z-20 transition-opacity duration-300", (isDragging || isAnimating) && "opacity-0")}
+            style={{ left: cubePosition.x, top: cubePosition.y }}
           >
-            <div className="rounded-xl border border-amber-400/40 bg-black/70 backdrop-blur-md px-4 py-2.5 shadow-xl text-center">
-              <div className="flex items-center justify-center gap-1.5 text-amber-300 text-[10px] uppercase tracking-wider font-semibold">
-                <Compass className="w-3 h-3" /> Edge Resonance
-              </div>
-              <p className="mt-1 text-xs text-foreground/90 leading-relaxed">
-                Click each edge to discover the relationship between faces.
-              </p>
-            </div>
-          </div>
+            {CUBE_FACES.map((face, index) => {
+              const { u, v } = wayTo(focusedFaceIndex, index);
+              // The face itself, and the one on the far side.
+              if (index === focusedFaceIndex || (u !== 0 && v !== 0)) return null;
+              const half = (cubePosition.scale * CUBE_SIZE) / 2;
+              const beside = u !== 0;
+              const FaceIcon = FACE_ICONS[face.id] || Box;
+              const count = support?.shared.get(pairKey(focusedFaceIndex, index))?.length ?? 0;
+              const color = faceColor(index);
+              return (
+                <button
+                  key={face.id}
+                  type="button"
+                  onClick={() => selectFace(index)}
+                  title={`Go to ${face.label}. ${count === 0 ? "Nothing shared with it yet" : `${count} shared with it`}`}
+                  className={cn(
+                    "pointer-events-auto absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-white/80 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60",
+                    beside ? "w-[62px] flex-col rounded-2xl py-1" : "h-8 rounded-full border border-white/[0.12] bg-black/45 px-3 hover:border-white/35",
+                    // The open card takes its place.
+                    v > 0 && ((selected && !panel) || openList) && "invisible",
+                  )}
+                  style={{ left: Math.sign(u) * (half + 38), top: Math.sign(v) * (half + 20) }}
+                >
+                  <span className={cn("flex items-center justify-center", beside && "h-9 w-9 rounded-full border border-white/15 bg-black/45")}>
+                    <FaceIcon className="h-4 w-4" style={{ color }} />
+                  </span>
+                  {face.shortLabel}
+                  {count > 0 && <span className="text-[11px] tabular-nums text-white/60">{count}</span>}
+                </button>
+              );
+            })}
+          </nav>
         )}
 
-        {/* Directional Navigation Arrows - TRUE 90° cube rotations */}
-        {isWorking && layout.roomy &&
-          (focusedFaceIndex !== null || isCoreSelected) && (
-            <div
-              className="absolute pointer-events-none z-10"
-              style={{
-                width: cubePosition.scale * CUBE_SIZE + 72,
-                height: cubePosition.scale * CUBE_SIZE + 72,
-                transition: ["left", "top"].map((prop) => `${prop} ${dockMs}ms cubic-bezier(0.55,0,0.2,1)`).join(", "),
-                left: cubePosition.x,
-                top: cubePosition.y,
-                transform: `translate(calc(-50% + ${minimapVisualCenterOffset.x}px), calc(-50% + ${minimapVisualCenterOffset.y}px))`,
-              }}
-            >
-              <div className="relative w-full h-full flex items-center justify-center">
-                {/* Arrow Up - rotates cube to bring TOP face to front */}
-                <button
-                  onClick={rotateUp}
-                  className="pointer-events-auto absolute top-[-10px] left-1/2 -translate-x-1/2 p-2 rounded-lg backdrop-blur-sm border transition-all bg-card/80 border-border/50 hover:bg-card hover:border-primary/40 hover:scale-110"
-                  title="Rotate Up (bring bottom face forward)"
-                >
-                  <ChevronUp className="w-5 h-5 text-foreground/80" />
-                </button>
-
-                {/* Arrow Down - rotates cube to bring BOTTOM face to front */}
-                <button
-                  onClick={rotateDown}
-                  // The open card takes its place.
-                  className={cn("pointer-events-auto absolute bottom-[-10px] left-1/2 -translate-x-1/2 p-2 rounded-lg backdrop-blur-sm border transition-all bg-card/80 border-border/50 hover:bg-card hover:border-primary/40 hover:scale-110", selected && "invisible")}
-                  title="Rotate Down (bring top face forward)"
-                >
-                  <ChevronDown className="w-5 h-5 text-foreground/80" />
-                </button>
-
-                {/* Arrow Left - rotates cube 90° left (brings right face to front) */}
-                <button
-                  onClick={rotateLeft}
-                  className="pointer-events-auto absolute left-[-10px] top-1/2 -translate-y-1/2 p-2 rounded-lg backdrop-blur-sm border transition-all bg-card/80 border-border/50 hover:bg-card hover:border-primary/40 hover:scale-110"
-                  title="Rotate Left"
-                >
-                  <ChevronLeft className="w-5 h-5 text-foreground/80" />
-                </button>
-
-                {/* Arrow Right - rotates cube 90° right (brings left face to front) */}
-                <button
-                  onClick={rotateRight}
-                  className="pointer-events-auto absolute right-[-10px] top-1/2 -translate-y-1/2 p-2 rounded-lg backdrop-blur-sm border transition-all bg-card/80 border-border/50 hover:bg-card hover:border-primary/40 hover:scale-110"
-                  title="Rotate Right"
-                >
-                  <ChevronRight className="w-5 h-5 text-foreground/80" />
-                </button>
-              </div>
-            </div>
-          )}
 
         {isWorking && layout.roomy && (
           <div
-            className={cn("pointer-events-none absolute z-10 flex justify-center px-2", selected && "invisible")}
-            // Just below the lower turn arrow, where the open card goes too.
-            style={{ left: layout.left, width: layout.right - layout.left, top: `calc(${layout.cube.y} + ${Math.round((layout.cube.scale * CUBE_SIZE) / 2 + 54)}px)` }}
+            className={cn("pointer-events-none absolute z-10 flex justify-center px-2", ((selected && !panel) || openList) && "invisible")}
+            // Below the way to the face under this one, where the open card goes too.
+            style={{ left: layout.left, width: layout.right - layout.left, top: `calc(${layout.cube.y} + ${Math.round((layout.cube.scale * CUBE_SIZE) / 2 + 42)}px)` }}
           >
             <MapReadout
               title={focusedFace ? focusedFace.label : isCoreSelected ? "Core" : "Whole experience"}
@@ -2337,549 +1894,16 @@ export function Hypercube3D({
           </div>
         )}
 
-        {/* Keyboard hints */}
-        <div
-          className={cn(
-            "hypercube-ui-panel absolute bottom-4 z-10 text-xs text-muted-foreground/60",
-            // Clear of the insights drawer when it is open
-            isPanelOpen && hasSelection ? "left-[340px]" : "left-4",
-            // The stage bar has this row; the hint shows only where both fit.
-            interactionMode === "default" && stages.length > 0 && (hasSelection ? "hidden" : "hidden 2xl:block"),
-          )}
-        >
-          <div className="flex items-center gap-4">
-            {interactionMode === "explore" ? (
-              <>
-                <span className="text-amber-400/70">🔄 Explore Mode</span>
-                <span className="text-muted-foreground/40">|</span>
-                <span>Drag to rotate</span>
-                <span className="text-muted-foreground/40">|</span>
-                <span>Scroll to zoom ({Math.round(exploreZoom * 100)}%)</span>
-                <span className="text-muted-foreground/40">|</span>
-                <span>
-                  <kbd className="px-1.5 py-0.5 rounded bg-muted/30 text-muted-foreground text-[10px]">
-                    Esc
-                  </kbd>{" "}
-                  exit
-                </span>
-              </>
-            ) : focusedFaceIndex !== null || isCoreSelected ? (
-              <>
-                <span className="text-cyan-400/70">📊 Sensemaking</span>
-                <span className="text-muted-foreground/40">|</span>
-                <span>Switch faces from the buttons on the left</span>
-                <span className="text-muted-foreground/40">|</span>
-                <span>
-                  <kbd className="px-1.5 py-0.5 rounded bg-muted/30 text-muted-foreground text-[10px]">
-                    Esc
-                  </kbd>{" "}
-                  return to default
-                </span>
-              </>
-            ) : (
-              <>
-                <span>
-                  {Object.values(faceVisuals).every((face) => face.completion === 0)
-                    ? "Faces fill in as you answer Framing questions and tag canvas elements"
-                    : "Pick a face on the left to work on it"}
-                </span>
-                <span className="text-muted-foreground/40">|</span>
-                <span>
-                  <kbd className="px-1.5 py-0.5 rounded bg-muted/30 text-muted-foreground text-[10px]">
-                    1-6
-                  </kbd>{" "}
-                  faces
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* EDGE RESONANCE PANEL — Geometric Resonance. Opens when a cube edge is
-            clicked in Explore mode: names the two adjacent faces, lists the
-            elements that resonate across both, or (when both faces are populated
-            yet nothing bridges them) offers a bridge prompt + Wizard hand-off. */}
-        {interactionMode === "explore" &&
-          selectedEdge &&
-          (() => {
-            const edge = selectedEdge;
-            const fa = CUBE_FACES[edge.faceA];
-            const fb = CUBE_FACES[edge.faceB];
-            const hue = Math.round(edge.hue);
-            // Same icon set as the left face-selector rail, so a face reads
-            // identically in the rail and in this panel.
-            const faceChip = (face: CubeFace) => {
-              const ChipIcon = FACE_ICONS[face.id] || Box;
-              return (
-                <span
-                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border"
-                  style={{
-                    borderColor: `hsl(${face.tint.hue} 45% 50% / 0.4)`,
-                    background: `hsl(${face.tint.hue} 45% 22% / 0.3)`,
-                  }}
-                >
-                  <ChipIcon
-                    className="w-3.5 h-3.5 flex-shrink-0"
-                    style={{ color: `hsl(${face.tint.hue} 60% 70%)` }}
-                  />
-                  <span
-                    className="text-[11px] font-medium whitespace-nowrap"
-                    style={{ color: `hsl(${face.tint.hue} 45% 72%)` }}
-                  >
-                    {face.shortLabel}
-                  </span>
-                </span>
-              );
-            };
-            const emptyFace = edge.aCount === 0 ? fa : fb;
-            return (
-              <aside
-                // right offset gives a comfortable margin from the window edge
-                // while pulling the panel in closer to the (now expanded) cube.
-                // onWheel is stopped here so scrolling the analysis never leaks
-                // through to the canvas zoom handler on the scene container.
-                className="hypercube-ui-panel pointer-events-auto absolute right-12 top-1/2 -translate-y-1/2 z-30 w-[460px] max-h-[76vh] flex flex-col rounded-2xl border backdrop-blur-md bg-black/30 overflow-hidden shadow-2xl"
-                style={{
-                  borderColor: `hsl(${hue} 45% 50% / 0.4)`,
-                  boxShadow: `0 0 0 1px hsl(${hue} 55% 55% / 0.18) inset, 0 8px 40px hsl(${hue} 60% 20% / 0.4)`,
-                }}
-                onWheel={(e) => e.stopPropagation()}
-              >
-                {/* Header — the relationship */}
-                <div className="px-4 py-3 border-b border-white/10 flex items-start justify-between gap-2">
-                  <div className="flex-1 min-w-0">
-                    <div
-                      className="text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5"
-                      style={{ color: `hsl(${hue} 45% 65%)` }}
-                    >
-                      <Zap className="w-3 h-3" /> Edge Resonance
-                    </div>
-                    <div className="mt-2 flex items-center gap-2 flex-wrap">
-                      {faceChip(fa)}
-                      <span className="text-muted-foreground/50 text-xs">×</span>
-                      {faceChip(fb)}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setSelectedEdgeIndex(null)}
-                    className="p-1 rounded-md hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
-                    title="Close"
-                    aria-label="Close edge panel"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Resonance summary */}
-                <div className="px-4 py-2.5 border-b border-white/10 text-xs">
-                  {edge.count > 0 ? (
-                    <span className="text-foreground/90">
-                      Where these two dimensions meet in your design.
-                    </span>
-                  ) : edge.bothNonEmpty ? (
-                    <span className="text-muted-foreground">
-                      No elements connect these faces yet.
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      {emptyFace.label} has no elements yet.
-                    </span>
-                  )}
-                </div>
-
-                {/* Body */}
-                {edge.count > 0 ? (
-                  <div
-                    className="chat-scrollbar overflow-y-auto p-3 space-y-3"
-                    style={{ "--chat-scrollbar-hue": hue } as React.CSSProperties}
-                  >
-                    {/* Shared elements: reference material, collapsed by default.
-                        The sense-making below is the point of this panel. */}
-                    <div>
-                      <button
-                        onClick={() => setEdgeElementsExpanded((prev) => !prev)}
-                        className="w-full flex items-center gap-1.5 px-1 py-1 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
-                        aria-expanded={edgeElementsExpanded}
-                      >
-                        <ChevronRight
-                          className={cn(
-                            "w-3.5 h-3.5 transition-transform",
-                            edgeElementsExpanded && "rotate-90",
-                          )}
-                        />
-                        {edge.count} shared element{edge.count !== 1 ? "s" : ""}
-                      </button>
-                      {edgeElementsExpanded && (
-                        <div className="mt-1.5 space-y-2 max-h-[26vh] overflow-y-auto chat-scrollbar pr-0.5">
-                          {edge.shared.map((el: CanvasElement) => {
-                            const preview = getElementPreview(el, project);
-                            const Icon = ELEMENT_TYPE_ICONS[preview.type] || Box;
-                            return (
-                              <div
-                                key={el.id}
-                                className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-white/15 hover:border-white/30 transition-all group"
-                                style={{
-                                  borderLeftColor: `hsl(${hue} 45% 52%)`,
-                                  borderLeftWidth: "2px",
-                                }}
-                              >
-                                <Icon className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
-                                <span className="text-xs text-foreground truncate">
-                                  {preview.title}
-                                </span>
-                                <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
-                                  {onPreviewElement && (
-                                    <button
-                                      onClick={() => onPreviewElement(el)}
-                                      className="p-1 rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
-                                      title="Quick View"
-                                    >
-                                      <Eye className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                  {onNavigateToElement && (
-                                    <button
-                                      onClick={() => onNavigateToElement(el.id)}
-                                      className="p-1 rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
-                                      title="View on Canvas"
-                                    >
-                                      <MapPin className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* v3 orientation-first flow: a static one-line description
-                        of the relationship, then the three exploration modes as
-                        up-front orientation options (pick one before revealing).
-                        The hypothesis is retained but secondary. "Reveal
-                        analysis" runs the chosen mode. */}
-                    {!edgeInsight && !edgeInsightLoading && (
-                      <div
-                        className="rounded-xl border p-3"
-                        style={{
-                          borderColor: `hsl(${hue} 45% 45% / 0.35)`,
-                          background: `hsl(${hue} 45% 20% / 0.15)`,
-                        }}
-                      >
-                        <p className="text-xs text-foreground/90 leading-relaxed">
-                          {getEdgeRelationshipDescription(fa, fb)}
-                        </p>
-
-                        <p
-                          className="mt-3 text-[10px] uppercase tracking-wider font-semibold"
-                          style={{ color: `hsl(${hue} 45% 62%)` }}
-                        >
-                          Choose a lens to explore
-                        </p>
-                        <div className="mt-1.5 flex flex-col gap-1.5">
-                          {(
-                            [
-                              { mode: "tensions", label: "Find tensions", hint: "Surface the frictions between them" },
-                              { mode: "bridge", label: "Bridge ideas", hint: "Propose links that tie them together" },
-                              { mode: "deepen", label: "Deepen questions", hint: "Open the space with sharper questions" },
-                            ] as { mode: EdgeInsightMode; label: string; hint: string }[]
-                          ).map(({ mode, label, hint }) => {
-                            const active = selectedOrientation === mode;
-                            return (
-                              <button
-                                key={mode}
-                                onClick={() => setSelectedOrientation(mode)}
-                                className={cn(
-                                  "text-left px-2.5 py-2 rounded-lg border transition-colors",
-                                  !active &&
-                                  "text-muted-foreground hover:text-foreground hover:bg-white/5",
-                                )}
-                                style={{
-                                  borderColor: active
-                                    ? `hsl(${hue} 55% 55% / 0.6)`
-                                    : "hsl(0 0% 100% / 0.15)",
-                                  background: active
-                                    ? `hsl(${hue} 55% 45% / 0.18)`
-                                    : "transparent",
-                                  color: active ? `hsl(${hue} 55% 82%)` : undefined,
-                                }}
-                              >
-                                <span className="block text-xs font-medium">{label}</span>
-                                <span className="block text-[10px] text-muted-foreground/80 leading-tight mt-0.5">
-                                  {hint}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {/* Optional, secondary: the user's own reading. Rides along
-                            with whichever lens is revealed. */}
-                        <details className="mt-3 group">
-                          <summary className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer select-none list-none flex items-center gap-1">
-                            <ChevronRight className="w-3 h-3 transition-transform group-open:rotate-90" />
-                            Add your own reading (optional)
-                          </summary>
-                          <textarea
-                            value={edgeHypothesis}
-                            onChange={(e) => setEdgeHypothesis(e.target.value)}
-                            rows={3}
-                            maxLength={600}
-                            placeholder="Your hunch about what connects them, in a sentence or two"
-                            className="mt-2 w-full rounded-lg border bg-black/30 px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none resize-none"
-                            style={{ borderColor: `hsl(${hue} 40% 45% / 0.4)` }}
-                          />
-                        </details>
-
-                        <button
-                          onClick={() => selectedOrientation && runEdgeInsight(selectedOrientation)}
-                          disabled={!selectedOrientation}
-                          className="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                          style={{
-                            borderColor: `hsl(${hue} 55% 55% / 0.5)`,
-                            background: `hsl(${hue} 55% 45% / 0.18)`,
-                            color: `hsl(${hue} 55% 80%)`,
-                          }}
-                        >
-                          <Sparkles className="w-3.5 h-3.5" /> Reveal analysis
-                        </button>
-                      </div>
-                    )}
-
-                    {edgeInsightLoading && (
-                      <div className="flex items-center gap-2 px-1 py-3 text-xs text-muted-foreground">
-                        <Loader2
-                          className="w-4 h-4 animate-spin"
-                          style={{ color: `hsl(${hue} 55% 65%)` }}
-                        />
-                        Reading what sits on both faces...
-                      </div>
-                    )}
-
-                    {edgeInsightError && !edgeInsightLoading && (
-                      <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-                        {edgeInsightError}
-                      </div>
-                    )}
-
-                    {edgeInsight && !edgeInsightLoading && (
-                      <div className="space-y-3">
-                        {/* The user's hypothesis stays on top: the AI responds
-                            to it, it does not overwrite it. */}
-                        {revealedHypothesis && (
-                          <div
-                            className="rounded-lg border-l-2 pl-2.5 pr-1 py-1.5"
-                            style={{ borderColor: `hsl(${hue} 55% 60%)` }}
-                          >
-                            <p
-                              className="text-[10px] uppercase tracking-wider font-semibold"
-                              style={{ color: `hsl(${hue} 45% 62%)` }}
-                            >
-                              Your read
-                            </p>
-                            <p className="mt-0.5 text-xs text-foreground/85 italic leading-relaxed">
-                              &quot;{revealedHypothesis}&quot;
-                            </p>
-                          </div>
-                        )}
-
-                        {edgeInsight.keyObservations.length > 0 && (
-                          <div>
-                            <p
-                              className="text-[10px] uppercase tracking-wider font-semibold"
-                              style={{ color: `hsl(${hue} 45% 62%)` }}
-                            >
-                              Observations
-                            </p>
-                            {/* Each observation gets its own call-out box (same
-                                visual treatment as the tension box below). */}
-                            <div className="mt-1 space-y-1.5">
-                              {edgeInsight.keyObservations.map((obs, i) => (
-                                <div
-                                  key={i}
-                                  className="rounded-lg border px-2.5 py-2"
-                                  style={{
-                                    borderColor: `hsl(${hue} 50% 50% / 0.35)`,
-                                    background: `hsl(${hue} 50% 22% / 0.18)`,
-                                  }}
-                                >
-                                  <p className="text-xs text-foreground/90 leading-relaxed">
-                                    {obs}
-                                  </p>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {edgeInsight.tension && (
-                          <div
-                            className="rounded-lg border px-2.5 py-2"
-                            style={{
-                              borderColor: `hsl(${hue} 50% 50% / 0.35)`,
-                              background: `hsl(${hue} 50% 22% / 0.18)`,
-                            }}
-                          >
-                            <p
-                              className="text-[10px] uppercase tracking-wider font-semibold"
-                              style={{ color: `hsl(${hue} 45% 62%)` }}
-                            >
-                              Tension
-                            </p>
-                            <p className="mt-0.5 text-xs text-foreground/90 leading-relaxed">
-                              {edgeInsight.tension}
-                            </p>
-                          </div>
-                        )}
-
-                        {edgeInsight.questions.length > 0 && (
-                          <div>
-                            <p
-                              className="text-[10px] uppercase tracking-wider font-semibold"
-                              style={{ color: `hsl(${hue} 45% 62%)` }}
-                            >
-                              Take one into the Wizard
-                            </p>
-                            {/* Clickable chips: sends the question into the map
-                                Wizard chat (openGeneralChat + pre-seeded context,
-                                same hand-off the bridge button uses). */}
-                            <div className="mt-1 flex flex-col gap-1.5">
-                              {edgeInsight.questions.map((q, i) => (
-                                <button
-                                  key={i}
-                                  onClick={() => openQuestionInChat(q, edge.faceA, edge.faceB)}
-                                  className="group text-left flex items-start gap-1.5 px-2.5 py-2 rounded-lg border border-white/15 hover:border-white/30 hover:bg-white/5 transition-colors"
-                                  title="Ask this in the Wizard chat"
-                                >
-                                  <MessageSquarePlus
-                                    className="w-3.5 h-3.5 flex-shrink-0 mt-0.5"
-                                    style={{ color: `hsl(${hue} 55% 65%)` }}
-                                  />
-                                  <span className="text-xs text-foreground/85 leading-snug">
-                                    {q}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* v3: send the analysis to the canvas Inbox as a tagged
-                            note card (no AI call), same flow as the chat's
-                            place-on-canvas action. */}
-                        <button
-                          onClick={() => placeEdgeAnalysisInInbox(edge.faceA, edge.faceB, edgeInsight)}
-                          disabled={edgeDraftPlaced}
-                          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border transition-colors hover:bg-white/5 disabled:opacity-100"
-                          style={{
-                            borderColor: `hsl(${hue} 45% 50% / 0.4)`,
-                            color: `hsl(${hue} 45% 78%)`,
-                          }}
-                          title="Send this analysis to the canvas Inbox as a card tagged with both faces"
-                        >
-                          <StickyNote className="w-3.5 h-3.5" />
-                          {edgeDraftPlaced ? "Saved to Inbox" : "Place on canvas"}
-                        </button>
-
-                        {/* Go deeper: same route, different lens. The user's
-                            hypothesis rides along with every mode. */}
-                        <div className="grid grid-cols-3 gap-1.5 pt-1">
-                          {(
-                            [
-                              { mode: "tensions", label: "Find tensions" },
-                              { mode: "bridge", label: "Bridge ideas" },
-                              { mode: "deepen", label: "Deepen questions" },
-                            ] as { mode: EdgeInsightMode; label: string }[]
-                          ).map(({ mode, label }) => (
-                            <button
-                              key={mode}
-                              onClick={() => runEdgeInsight(mode)}
-                              disabled={edgeInsightLoading}
-                              className={cn(
-                                "px-1.5 py-1.5 rounded-lg text-[10px] font-medium border transition-colors leading-tight disabled:opacity-60",
-                                edgeInsightMode !== mode &&
-                                "text-muted-foreground hover:text-foreground hover:bg-white/5",
-                              )}
-                              style={{
-                                borderColor:
-                                  edgeInsightMode === mode
-                                    ? `hsl(${hue} 55% 55% / 0.6)`
-                                    : "hsl(0 0% 100% / 0.15)",
-                                background:
-                                  edgeInsightMode === mode
-                                    ? `hsl(${hue} 55% 45% / 0.18)`
-                                    : "transparent",
-                                color:
-                                  edgeInsightMode === mode
-                                    ? `hsl(${hue} 55% 80%)`
-                                    : undefined,
-                              }}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : edge.bothNonEmpty ? (
-                  <div className="p-3">
-                    <div
-                      className="rounded-xl border p-3"
-                      style={{
-                        borderColor: `hsl(${hue} 45% 45% / 0.35)`,
-                        background: `hsl(${hue} 45% 20% / 0.15)`,
-                      }}
-                    >
-                      <p className="text-xs text-foreground/85 leading-relaxed">
-                        Nothing connects{" "}
-                        <span className="font-semibold" style={{ color: `hsl(${fa.tint.hue} 55% 70%)` }}>
-                          {fa.label}
-                        </span>{" "}
-                        to{" "}
-                        <span className="font-semibold" style={{ color: `hsl(${fb.tint.hue} 55% 70%)` }}>
-                          {fb.label}
-                        </span>{" "}
-                        yet — create a bridge card that ties them together.
-                      </p>
-                      <button
-                        onClick={() => openBridgeChat(edge.faceA, edge.faceB)}
-                        className="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border transition-colors"
-                        style={{
-                          borderColor: `hsl(${hue} 55% 55% / 0.5)`,
-                          background: `hsl(${hue} 55% 45% / 0.18)`,
-                          color: `hsl(${hue} 55% 80%)`,
-                        }}
-                      >
-                        <Sparkles className="w-3.5 h-3.5" /> Ask the Wizard to bridge them
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-3">
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      Tag elements to{" "}
-                      <span className="font-medium text-foreground/80">{emptyFace.label}</span>{" "}
-                      to reveal how it relates to {emptyFace === fa ? fb.label : fa.label}. Once
-                      both sides have elements, this edge will surface a bridge prompt.
-                    </p>
-                  </div>
-                )}
-              </aside>
-            );
-          })()}
-
         {/* The assistant, docked right so the cube stays in view beside it */}
-        {interactionMode === "default" && (focusedFace || isGeneralChatActive || isCoreSelected) && currentChatKey && (
+        {(focusedFace || isGeneralChatActive || isCoreSelected) && currentChatKey && (
           <motion.div
-            className="absolute bottom-4 right-4 top-4 z-20"
+            className="hypercube-ui-panel absolute bottom-4 right-4 top-4 z-20"
             style={{ width: layout.chatWidth }}
             initial={reduceMotion ? false : { opacity: 0, x: 24 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.25, ease: "easeOut" }}
           >
-            <div className="h-full" data-tour-id="map-chat-panel">
+            <div className={cn("h-full", panel && "invisible")} data-tour-id="map-chat-panel">
               <AIChatPanel
                 faceKey={currentChatKey}
                 projectId={project?.id || ""}
@@ -2922,31 +1946,32 @@ export function Hypercube3D({
           </motion.div>
         )}
 
+        {/* A connection being looked at takes the chat's place; the chat waits behind it. */}
+        {panel && (
+          <motion.div
+            key={panel.key}
+            className={cn("hypercube-ui-panel absolute", home.phone ? "z-[60]" : "z-40")}
+            style={isWorking && layout.roomy ? { top: 16, bottom: 16, right: 16, width: layout.chatWidth } : home.phone ? { top: 8, bottom: 8, left: 8, right: 8 } : { top: 16, bottom: 16, right: 16, width: home.panelWidth }}
+            initial={reduceMotion ? false : { opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.25, ease: "easeOut" }}
+          >
+            {panel.content}
+          </motion.div>
+        )}
+
         {/* Under the cube: what is tagged to this face, and tagging what is not */}
         {isWorking && layout.roomy && (
           <div
             className="hypercube-ui-panel pointer-events-none absolute z-20 flex flex-col items-center gap-2"
-            style={{ left: layout.left, width: layout.right - layout.left, bottom: 62 }}
+            style={{ left: layout.left, width: layout.right - layout.left, bottom: 16 }}
           >
             {suggestNote && (
               <div role="status" className="max-w-[280px] rounded-lg border border-border bg-card/95 px-3 py-2 text-xs text-muted-foreground shadow-lg">
                 {suggestNote}
               </div>
             )}
-            {reflectStar && project && (
-              <ReflectionCard
-                key={reflectStar.id}
-                projectId={project.id}
-                star={reflectStar}
-                core={core}
-                elementText={getElementBody(project.canvasLayout?.elements?.find((el: CanvasElement) => el.id === reflectStar.id)!, 1200)}
-                next={toReflect.find((t) => t.id !== reflectStar.id) ?? null}
-                onKeep={(why) => keepWhy(reflectStar.id, why)}
-                onNext={reflectOn}
-                onClose={() => setReflecting(false)}
-              />
-            )}
-            {selected && !reflectStar && constellation && (
+            {selected && constellation && !panel && (
               <StarCard
                 constellation={constellation}
                 selected={selected}
@@ -2956,100 +1981,120 @@ export function Hypercube3D({
                 onOpenStar={openStar}
                 onAskStar={askStar}
                 onAskLink={askLink}
-                onReflect={canReflect ? reflectOn : undefined}
               />
             )}
-            {!selected && !reflectStar && isTaggedListOpen && focusedElementPreviews.length > 0 && (() => {
-              const railHue = focusedFace ? focusedFace.tint.hue : 270; // Purple for core
-              return (
-                <div
-                  id="map-tagged-list"
-                  className="chat-scrollbar pointer-events-auto max-h-[min(44vh,360px)] w-[min(300px,100%)] space-y-2 overflow-y-auto rounded-2xl border bg-card/95 p-2 shadow-2xl backdrop-blur-xl"
-                  style={{
-                    "--chat-scrollbar-hue": railHue,
-                    borderColor: `hsl(${railHue} 40% 45% / 0.35)`,
-                  } as React.CSSProperties}
-                >
-                  {focusedElementPreviews.length >= FILTER_FROM && (
-                    <input
-                      type="search"
-                      value={listQuery}
-                      onChange={(e) => setListQuery(e.target.value)}
-                      placeholder="Find an element"
-                      aria-label="Find an element"
-                      className="sticky top-0 z-10 h-8 w-full rounded-lg border border-white/15 bg-[#140f1f] px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-white/40"
-                    />
-                  )}
-                  {listed.length === 0 && <p className="px-2.5 py-2 text-xs text-muted-foreground">Nothing here is called that</p>}
-                  {listed.map((preview: ElementPreview) => {
-                    const Icon = ELEMENT_TYPE_ICONS[preview.type] || Box;
-                    const element = activeTaggedElements.find(
-                      (el: CanvasElement) => el.id === preview.id,
-                    );
-                    return (
-                      <div
-                        key={preview.id}
-                        onMouseEnter={() => setPointedStar(preview.id)}
-                        onMouseLeave={() => setPointedStar(null)}
-                        className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-white/15 bg-transparent hover:border-white/30 transition-all group"
-                        style={{
-                          borderLeftColor: `hsl(${railHue} 45% 52%)`,
-                          borderLeftWidth: "2px",
-                        }}
+            {!selected && openList === "tagged" && taggedNames.length > 0 && (
+              <div
+                id="map-tagged-list"
+                className="chat-scrollbar pointer-events-auto max-h-[min(48vh,400px)] w-[min(340px,100%)] space-y-1.5 overflow-y-auto rounded-2xl border bg-card/95 p-2 shadow-2xl backdrop-blur-xl"
+                style={{ "--chat-scrollbar-hue": listHue, borderColor: `hsl(${listHue} 40% 45% / 0.35)` } as React.CSSProperties}
+              >
+                {taggedNames.length >= FILTER_FROM && (
+                  <input
+                    type="search"
+                    value={listQuery}
+                    onChange={(e) => setListQuery(e.target.value)}
+                    placeholder="Find an element"
+                    aria-label="Find an element"
+                    className="sticky top-0 z-10 h-8 w-full rounded-lg border border-white/15 bg-[#140f1f] px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-white/40"
+                  />
+                )}
+                {listed.length === 0 && <p className="px-2.5 py-2 text-xs text-muted-foreground">Nothing here is called that</p>}
+                {listed.map(({ element, name }) => {
+                  const Icon = ELEMENT_TYPE_ICONS[element.type] || Box;
+                  const standing = support?.standing.get(element.id);
+                  const isHeld = standing?.bond === "held";
+                  return (
+                    <div
+                      key={element.id}
+                      onMouseEnter={() => setPointedStar(element.id)}
+                      onMouseLeave={() => setPointedStar(null)}
+                      className="group flex items-start gap-1 rounded-lg border border-white/[0.12] pr-1.5 transition-colors hover:border-white/35"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => (standing ? connect(element.id) : openElement(element.id))}
+                        title={standing ? (isHeld ? "See how it serves your core" : "Say how it serves your core") : "Open"}
+                        className="flex min-w-0 flex-1 items-start gap-2 rounded-lg px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                       >
-                        <Icon className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
-                        <span className="text-xs text-foreground truncate">
-                          {preview.title}
+                        <Icon className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+                        <span className="min-w-0">
+                          <span className="block text-xs leading-snug text-foreground [overflow-wrap:anywhere]">{name}</span>
+                          {standing && (
+                            <span className={cn("mt-0.5 block text-[11px] leading-snug", isHeld ? "text-sky-200" : "text-white/55")}>
+                              {isHeld ? "Serves your core" : standing.bond === "moved" ? "Your core changed since" : "Not tied to your core yet"}
+                            </span>
+                          )}
                         </span>
-                        <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
-                          {element && onPreviewElement && (
-                            <button
-                              onClick={() => onPreviewElement(element)}
-                              className="p-1 rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
-                              title="Quick View"
-                            >
-                              <Eye className="w-3 h-3" />
-                            </button>
-                          )}
-                          {onNavigateToElement && (
-                            <button
-                              onClick={() => onNavigateToElement(preview.id)}
-                              className="p-1 rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
-                              title="View on Canvas"
-                            >
-                              <MapPin className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-            <div className={cn("flex items-center gap-2", (selected || reflectStar) && "hidden")}>
-              {canReflect && toReflect.length > 0 && (
+                      </button>
+                      {onPreviewElement && (
+                        <button type="button" onClick={() => onPreviewElement(element)} className="mt-1.5 rounded p-1 text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground" title="Quick View">
+                          <Eye className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {onNavigateToElement && (
+                        <button type="button" onClick={() => onNavigateToElement(element.id)} className="mt-1.5 rounded p-1 text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground" title="View on Canvas">
+                          <MapPin className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {!selected && openList === "reasons" && support && (
+              <ul
+                id="map-reasons-list"
+                className="chat-scrollbar pointer-events-auto max-h-[min(48vh,400px)] w-[min(380px,100%)] space-y-1.5 overflow-y-auto rounded-2xl border border-violet-300/25 bg-card/95 p-2 shadow-2xl backdrop-blur-xl"
+              >
+                {support.reasons.map((r) => (
+                  <li key={r.id}>
+                    <button type="button" onClick={() => connect(r.id)} className="block w-full rounded-lg border border-white/[0.12] px-3 py-2 text-left transition-colors hover:border-white/35">
+                      <span className="block text-[13px] leading-relaxed text-white [overflow-wrap:anywhere]">“{r.why}”</span>
+                      <span className="mt-1 flex items-start gap-1.5 text-[11px] leading-snug text-white/65">
+                        <span aria-hidden className="mt-[5px] h-1.5 w-1.5 flex-shrink-0 rounded-full" style={{ backgroundColor: faceColor(r.faces[0]) }} />
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{r.label}{r.moved ? ". Your core has changed since" : ""}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className={cn("flex flex-wrap items-center justify-center gap-2", selected && !panel && "hidden")}>
+              {canConnect && toConnect.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => reflectOn(toReflect[0].id)}
+                  onClick={() => connect(toConnect[0].id)}
                   onPointerEnter={() => setShowLoose(true)}
                   onPointerLeave={() => setShowLoose(false)}
                   title="Find out, one question at a time, how each element serves the core"
                   className="pointer-events-auto flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-violet-300/50 bg-violet-500/25 px-3.5 text-xs font-medium text-violet-50 shadow-lg backdrop-blur transition-colors hover:bg-violet-500/40"
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> Find connections · {toReflect.length}
+                  <Sparkles className="h-3.5 w-3.5" /> Find connections · {toConnect.length}
                 </button>
               )}
-              {focusedElementPreviews.length > 0 && (
+              {isCoreSelected && support && support.reasons.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setIsTaggedListOpen((open) => !open)}
-                  aria-expanded={isTaggedListOpen}
+                  onClick={() => setOpenList((was) => (was === "reasons" ? null : "reasons"))}
+                  aria-expanded={openList === "reasons"}
+                  aria-controls="map-reasons-list"
+                  className="pointer-events-auto flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-card/85 px-3.5 text-xs font-medium text-foreground/85 shadow-lg backdrop-blur transition-colors hover:bg-white/10"
+                >
+                  <Target className="h-3.5 w-3.5" /> {support.reasons.length} {support.reasons.length === 1 ? "reason" : "reasons"}
+                  <ChevronUp className={cn("h-3.5 w-3.5 transition-transform", openList === "reasons" && "rotate-180")} />
+                </button>
+              )}
+              {taggedNames.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setOpenList((was) => (was === "tagged" ? null : "tagged"))}
+                  aria-expanded={openList === "tagged"}
                   aria-controls="map-tagged-list"
                   className="pointer-events-auto flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-card/85 px-3.5 text-xs font-medium text-foreground/85 shadow-lg backdrop-blur transition-colors hover:bg-white/10"
                 >
-                  <Layers className="h-3.5 w-3.5" /> {focusedElementPreviews.length} tagged
-                  <ChevronUp className={cn("h-3.5 w-3.5 transition-transform", isTaggedListOpen && "rotate-180")} />
+                  <Layers className="h-3.5 w-3.5" /> {taggedNames.length} tagged
+                  <ChevronUp className={cn("h-3.5 w-3.5 transition-transform", openList === "tagged" && "rotate-180")} />
                 </button>
               )}
               {!tagSuggestions && (
@@ -3059,9 +2104,10 @@ export function Hypercube3D({
                   disabled={suggesting}
                   className="pointer-events-auto flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-fuchsia-500/30 bg-card/85 px-3.5 text-xs font-medium text-fuchsia-300 shadow-lg backdrop-blur transition-colors hover:border-fuchsia-500/50 hover:bg-fuchsia-500/15 hover:text-fuchsia-200 disabled:cursor-wait disabled:opacity-70"
                   title="Suggest hypercube tags for untagged canvas elements"
+                  aria-label="Suggest tags"
                 >
                   {suggesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Tag className="h-3.5 w-3.5" />}
-                  {suggesting ? "Analyzing…" : "Suggest tags"}
+                  {layout.right - layout.left >= 420 && (suggesting ? "Analyzing…" : "Suggest tags")}
                 </button>
               )}
             </div>

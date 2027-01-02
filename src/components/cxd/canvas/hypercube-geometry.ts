@@ -337,11 +337,50 @@ export function projectCorners(size: number, rotation: CubeRotation): ProjectedP
   ].map((point) => projectPoint(point, rotation));
 }
 
+/** Is a face turned towards the eye, which stands 600 in front of the cube's centre? */
+function facesEye(faceIndex: number, rotation: CubeRotation): boolean {
+  const { z } = projectPoint(FACE_NORMALS[faceIndex], rotation);
+  return -600 * z > OUTER_SIZE / 2;
+}
+
+export type CubeHit = { kind: "face"; face: number } | { kind: "edge"; edge: number };
+
+/** What is under a point of the 800×800 drawing: an edge within `reach`, else a face, else nothing. */
+export function hitCube(rotation: CubeRotation, x: number, y: number, reach: number): CubeHit | null {
+  const corners = projectCorners(OUTER_SIZE, rotation);
+  const towards = CUBE_FACES.map((_, i) => facesEye(i, rotation));
+  let edge = -1;
+  let nearest = reach;
+  CUBE_EDGE_CORNERS.forEach(([i, j], idx) => {
+    if (!EDGE_ADJACENT_FACES[idx].some((f) => towards[f])) return;
+    const [a, b] = [corners[i], corners[j]];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const length = dx * dx + dy * dy;
+    const along = length === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length));
+    const distance = Math.hypot(a.x + along * dx - x, a.y + along * dy - y);
+    if (distance < nearest) {
+      nearest = distance;
+      edge = idx;
+    }
+  });
+  if (edge !== -1) return { kind: "edge", edge };
+  // Faces turned to the eye never overlap, so the first to hold the point is the one.
+  const face = CUBE_FACES.findIndex((_, f) => {
+    if (!towards[f]) return false;
+    const quad = FACE_CORNER_INDICES[f].map((i) => corners[i]);
+    const sides = quad.map((a, i) => {
+      const b = quad[(i + 1) % 4];
+      return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+    });
+    return sides.every((s) => s >= 0) || sides.every((s) => s <= 0);
+  });
+  return face === -1 ? null : { kind: "face", face };
+}
+
 /** An edge of the cube read as the relationship between its two faces. */
 export interface EdgeResonance {
   faceA: number;
   faceB: number;
   count: number;
-  bothNonEmpty: boolean;
   hue: number;
 }

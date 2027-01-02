@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Check, Sparkles, Crown, Zap } from 'lucide-react';
 import { PLANS } from '@/lib/plans';
 import { useSubscription } from '@/hooks/use-subscription';
@@ -46,6 +47,13 @@ export function UpgradeModal({ isOpen, onClose, feature }: UpgradeModalProps) {
   const [isLoading, setIsLoading] = useState<'pro' | 'lifetime' | null>(null);
   const { plan: currentPlan, isTrialing, trialDaysRemaining } = useSubscription();
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleUpgrade = async (planType: 'pro' | 'lifetime') => {
@@ -79,8 +87,11 @@ export function UpgradeModal({ isOpen, onClose, feature }: UpgradeModalProps) {
 
   const featureInfo = feature ? featureMessages[feature] : null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  // On the body, because `fixed` is measured from any ancestor with a filter:
+  // opened from the navbar, which blurs what is behind it, the modal was centred
+  // on the navbar and its top half was off the screen.
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Upgrade your plan" className="pointer-events-auto fixed inset-0 z-[200] flex items-center justify-center p-4">
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
@@ -92,10 +103,11 @@ export function UpgradeModal({ isOpen, onClose, feature }: UpgradeModalProps) {
           pushing it equally above AND below the viewport with no way to
           scroll to the clipped part (looked like the modal rendered outside
           the browser on short/zoomed viewports). */}
-      <div className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-zinc-900/95 border border-white/10 rounded-2xl shadow-2xl">
+      <div className="relative w-full max-w-3xl max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-zinc-900/95 border border-white/10 rounded-2xl shadow-2xl">
         {/* Close button */}
         <button
           onClick={onClose}
+          aria-label="Close"
           className="absolute top-4 right-4 p-2 text-white/60 hover:text-white transition-colors z-10"
         >
           <X size={20} />
@@ -217,6 +229,7 @@ export function UpgradeModal({ isOpen, onClose, feature }: UpgradeModalProps) {
           </p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

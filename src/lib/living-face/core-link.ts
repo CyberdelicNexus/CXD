@@ -24,46 +24,45 @@ export function coreMoved(then: string, now: string): boolean {
   return Array.from(a).filter((w) => b.has(w)).length / all.size < 0.75;
 }
 
-type Ask = (name: string) => string;
-
-const FACE_QUESTIONS: Record<string, Ask[]> = {
+// The element and the core are both in full view while these are asked, so
+// "this" is never in doubt and no name has to be cut to fit.
+const FACE_QUESTIONS: Record<string, string[]> = {
   realityPlanes: [
-    (n) => `What can ${n} do in this reality that it couldn't do in any other?`,
-    (n) => `What would someone lose if ${n} happened in a different medium?`,
+    "Why does this need to happen in this medium and not in another?",
+    "What does this let people do that they couldn't do without it?",
   ],
   sensoryDomains: [
-    (n) => `What do you want someone's body to notice first when they meet ${n}?`,
-    (n) => `If ${n} went silent and dark, what would go missing with it?`,
+    "What should someone's body notice first here?",
+    "If this went silent and dark, what would go missing?",
   ],
   presence: [
-    (n) => `How is someone there while ${n} is happening to them?`,
-    (n) => `What does ${n} ask people to give of themselves?`,
+    "How should someone feel present while this is happening?",
+    "What does this ask people to give of themselves?",
   ],
   stateMapping: [
-    (n) => `What is someone feeling just before ${n}, and what has shifted just after?`,
-    (n) => `What has to be true in that moment for ${n} to move someone?`,
+    "What is someone feeling just before this, and what has shifted just after?",
+    "What has to be true in that moment for this to move someone?",
   ],
   traitMapping: [
-    (n) => `A month later, what does someone do differently because of ${n}?`,
-    (n) => `What part of a person does ${n} give practice to?`,
+    "A month later, what does someone do differently because of this?",
+    "What does this give people practice at?",
   ],
   contextAndMeaning: [
-    (n) => `What does ${n} make true in this world that wasn't true before?`,
-    (n) => `What is ${n} saying that you haven't said out loud yet?`,
+    "What does this make true in your world that wasn't true before?",
+    "What is this really saying to the person who meets it?",
   ],
 };
 
-const ANY_FACE: Ask[] = [
-  (n) => `If you took ${n} away, what would the experience still be missing?`,
-  (n) => `What made you put ${n} here in the first place?`,
-  (n) => `Where does ${n} pull against your core?`,
+const ANY_FACE = [
+  "If you took this away, what would the experience lose?",
+  "What made you put this here in the first place?",
+  "Where does this pull against your core?",
 ];
 
 /** Questions to open with, for one element on one face. The first differs from element to element. */
-export function openingQuestions(id: string, label: string, face: number, moved = false): string[] {
-  const name = `“${label.length > 60 ? `${label.slice(0, 59).trimEnd()}…` : label}”`;
+export function openingQuestions(id: string, face: number, moved = false): string[] {
   const own = FACE_QUESTIONS[CUBE_FACES[face].id];
   const start = Array.from(id).reduce((sum, c) => sum + c.charCodeAt(0), 0) % own.length;
-  const turned = [...own.slice(start), ...own.slice(0, start), ...ANY_FACE].map((ask) => ask(name));
-  return moved ? [`Your core has changed since you wrote this. What does ${name} do for it now?`, ...turned] : turned;
+  const turned = [...own.slice(start), ...own.slice(0, start), ...ANY_FACE];
+  return moved ? ["Your core has changed since you wrote this. What does this do for it now?", ...turned] : turned;
 }

@@ -11,12 +11,32 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: '1.7.0',
-    date: 'December 27, 2026',
+    date: 'December 31, 2026',
     isLatest: true,
     changes: [
       {
         category: 'feature',
         description: 'Find connections: in the Map, open a face and the assistant asks, one question at a time, how each element serves your core. It never answers for you. What you keep, in your own words, becomes the connection',
+      },
+      {
+        category: 'feature',
+        description: 'Finding a connection now shows the whole element, your core, and what your reason adds to it. Open the Core to read all your reasons together',
+      },
+      {
+        category: 'feature',
+        description: 'Click an edge of the cube to see what two faces share and how they shape each other. This replaces Edge Resonance',
+      },
+      {
+        category: 'improvement',
+        description: 'Turn the cube right away: drag it, scroll to zoom, and click a face to open it. The Explore button is gone',
+      },
+      {
+        category: 'improvement',
+        description: 'The Map has more room for the cube. The assistant and its suggestions sit under it, and the stages run along the top with how much of each is designed',
+      },
+      {
+        category: 'bugfix',
+        description: 'The upgrade window opens in the middle of the screen, on every page',
       },
       {
         category: 'feature',

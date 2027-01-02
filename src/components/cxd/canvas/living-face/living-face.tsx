@@ -258,7 +258,8 @@ export default function LivingFace(props: LivingFaceProps) {
     setHovered((was) => (!id ? null : was?.id === id && was.line && Math.hypot(was.line.x - at.x, was.line.y - at.y) < 3 ? was : { id, line: at }));
   };
   const activate = (star: Star) => {
-    if (star.kind === "face") onGoToFace(star.toFace!);
+    // Closed, a face is a place to go. Open, it is a way there, which says what the two share.
+    if (star.kind === "face" && constellation.face === null) onGoToFace(star.toFace!);
     else onSelect(star.id === focusId ? null : star.id);
   };
 
@@ -285,7 +286,7 @@ export default function LivingFace(props: LivingFaceProps) {
           ref={starsRef}
           role="group"
           aria-label={constellation.face === null ? "The whole experience" : CUBE_FACES[constellation.face].label}
-          className="hypercube-ui-panel pointer-events-none absolute z-10 animate-in fade-in duration-500 motion-reduce:animate-none"
+          className="pointer-events-none absolute z-10 animate-in fade-in duration-500 motion-reduce:animate-none"
           style={{ left: position.x, top: position.y }}
         >
           {/* Lines have no elements of their own: this finds the one under the pointer. */}
@@ -295,7 +296,12 @@ export default function LivingFace(props: LivingFaceProps) {
             style={{ width: 206 * position.scale, height: 206 * position.scale }}
             onPointerMove={overLine}
             onPointerLeave={() => setHovered((was) => (was?.line ? null : was))}
-            onClick={() => onSelect(line?.id ?? null)}
+            // Off a line, it is the cube that is being clicked.
+            onClick={(e) => {
+              if (!line) return;
+              e.stopPropagation();
+              onSelect(line.id);
+            }}
           />
           {constellation.stars
             // Closed, a face speaks for its concepts.
@@ -321,10 +327,10 @@ export default function LivingFace(props: LivingFaceProps) {
         <div className="pointer-events-none absolute z-30" style={{ left: position.x, top: position.y }}>
           <div
             role="tooltip"
-            className="pointer-events-none absolute z-30 w-max max-w-[230px] -translate-x-1/2 rounded-lg border border-white/15 bg-[#0d0916]/95 px-2.5 py-1.5 text-center shadow-xl"
+            className="pointer-events-none absolute z-30 w-max max-w-[260px] -translate-x-1/2 rounded-lg border border-white/15 bg-[#0d0916]/95 px-3 py-2 text-center shadow-xl"
             style={hovered!.line!.y > 0 ? { left: hovered!.line!.x, bottom: 14 - hovered!.line!.y } : { left: hovered!.line!.x, top: hovered!.line!.y + 18 }}
           >
-            <p className="line-clamp-2 text-xs font-medium leading-snug text-white">{nameOf(line.from)} <span aria-label="to" className="text-white/50">→</span> {nameOf(line.to)}</p>
+            <p className="text-xs font-medium leading-snug text-white">{nameOf(line.from)} <span aria-label="to" className="text-white/50">→</span> {nameOf(line.to)}</p>
             <p className="mt-0.5 text-[11px] leading-snug text-white/70">{linkText(line, constellation.stars)}</p>
           </div>
         </div>
@@ -364,9 +370,12 @@ function StarButton({ star, named, pointed, selected, glance, onPoint, onActivat
         onPointerLeave={() => onPoint(false)}
         onFocus={(e) => e.currentTarget.matches(":focus-visible") && onPoint(true)}
         onBlur={() => onPoint(false)}
-        onClick={() => !ghost && onActivate(star)}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!ghost) onActivate(star);
+        }}
         onDoubleClick={() => !ghost && star.kind !== "face" && onOpen(star)}
-        aria-label={`${star.kind === "face" ? `Go to ${star.label}` : star.label}${note ? `, ${note.toLowerCase()}` : ""}`}
+        aria-label={`${star.kind === "face" ? `${star.toFace === star.face ? "Go to" : "What this shares with"} ${star.label}` : star.label}${note ? `, ${note.toLowerCase()}` : ""}`}
         className={cn(
           "pointer-events-auto absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/70",
           element ? "h-7 w-7" : star.kind === "face" ? "h-9 w-9" : star.id === CORE_ID ? "h-12 w-12" : "h-10 w-10",
@@ -379,13 +388,13 @@ function StarButton({ star, named, pointed, selected, glance, onPoint, onActivat
           className={cn(
             "pointer-events-none absolute left-1/2 top-1/2 flex w-max flex-col items-center rounded-md px-1.5 py-0.5 text-center leading-tight transition-opacity duration-200",
             named ? "opacity-100" : "opacity-0",
-            pointed ? "max-w-[210px] bg-black/75" : "max-w-[150px]",
+            pointed ? "max-w-[250px] bg-black/85 px-2.5 py-1.5" : "max-w-[150px]",
             // The cube's own edges run behind these.
             star.kind === "face" && !pointed && "bg-black/45",
           )}
           style={{ textShadow: "0 0 6px rgb(0 0 0 / 0.9), 0 1px 2px rgb(0 0 0 / 0.9)" }}
         >
-          <span className={cn("line-clamp-2 text-white", element ? "text-xs" : "text-[13px] font-semibold")}>{label}</span>
+          <span className={cn("text-white", pointed ? "line-clamp-4" : "line-clamp-2", element ? "text-xs" : "text-[13px] font-semibold")}>{label}</span>
           {note && (
             <span className={cn("line-clamp-2 text-[11px]", star.phase === "leaving" ? "text-amber-300" : star.phase === "solid" ? "text-white/70" : "text-cyan-200")}>
               {note}

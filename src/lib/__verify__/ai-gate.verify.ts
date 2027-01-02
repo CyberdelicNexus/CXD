@@ -46,7 +46,7 @@ check("prices are whole positive credits", (["chat", "suggestion", "analyze", "e
 const root = path.resolve(process.cwd(), "src/app/api/ai");
 const routes = fs.readdirSync(root).map((d) => ({ d, src: fs.readFileSync(path.join(root, d, "route.ts"), "utf8") }))
   .filter((r) => /\b(generateObject|generateText|streamText)\(/.test(r.src));
-check(`every AI route was found (${routes.length})`, routes.length === 11);
+check(`every AI route was found (${routes.length})`, routes.length === 10);
 for (const { d, src } of routes) {
   check(`${d}: goes through the gate, on the user's key, and reports failures`,
     /await openAIGate\(/.test(src) && /assistantModel\("\w+", access\.ownKey\)/.test(src) && /access\.release\(\)/.test(src) && /aiFailureResponse\(error, gate/.test(src));

@@ -11,9 +11,11 @@ import {
 import { PRESENCE_TYPES, REALITY_PLANES, SENSORY_DOMAINS, STATE_QUADRANTS, TRAIT_QUADRANTS, type CXDProject } from "@/types/cxd-schema";
 import { readFramingValue } from "@/lib/framing/framing-fields";
 import { elementTypeName } from "@/lib/ai/assistant-tags";
-import { getElementBody, getElementTitle } from "@/utils/ai-context-aggregator";
+import { getElementBody } from "@/utils/ai-context-aggregator";
 import { CUBE_FACES } from "@/components/cxd/canvas/hypercube-geometry";
 import { coreMoved, coreText } from "./core-link";
+import { elementName } from "./element-says";
+import { pairKey } from "./face-pairs";
 import { wayTo, type FacePlace } from "./face-space";
 
 /** Past this many, what a container holds is folded into it. */
@@ -274,7 +276,7 @@ function readWeb(project: CXDProject): Web {
     }
     const link = by?.coreLink;
     bonds.set(el.id, link?.why
-      ? { bond: coreMoved(link.core, core) ? "moved" : "held", why: link.why, coveredBy: by === el ? "" : getElementTitle(by!) }
+      ? { bond: coreMoved(link.core, core) ? "moved" : "held", why: link.why, coveredBy: by === el ? "" : elementName(by!) }
       : { bond: reach.has(el.id) ? "linked" : "none", why: "", coveredBy: "" });
   }
   return { byId, faces, touches, bonds, relations, holder, reach };
@@ -284,7 +286,7 @@ function wayIn(web: Web, id: string): string[] {
   const via: string[] = [];
   let at = web.reach.get(id)?.next ?? null;
   while (at && via.length < 4) {
-    via.push(getElementTitle(web.byId.get(at)!));
+    via.push(elementName(web.byId.get(at)!));
     at = web.reach.get(at)?.next ?? null;
   }
   return via;
@@ -352,16 +354,15 @@ function coreStar(project: CXDProject, proposed: CXDProject | null, total: numbe
   };
 }
 
-/** The whole cube: the core, the six faces with their concepts, and what the faces share. No single elements. */
-function wholeCube(project: CXDProject, proposed: CXDProject | null, stageId?: string | null): Constellation {
-  const web = readWeb(proposed ?? project);
+/** What is on each face, and what any two of them have in common, by pairKey. */
+function readFaces(web: Web): { on: string[][]; shared: Map<string, Star["holds"]> } {
   const on = CUBE_FACES.map(() => [] as string[]);
   const shared = new Map<string, Star["holds"]>();
   const share = (a: number, b: number, id: string) => {
     if (a === b) return;
-    const key = [a, b].sort().join("|");
+    const key = pairKey(a, b);
     const list = shared.get(key) ?? [];
-    if (!list.some((s) => s.id === id)) list.push({ id, label: getElementTitle(web.byId.get(id)!) });
+    if (!list.some((s) => s.id === id)) list.push({ id, label: elementName(web.byId.get(id)!) });
     shared.set(key, list);
   };
   web.faces.forEach((faces, id) => {
@@ -375,7 +376,55 @@ function wholeCube(project: CXDProject, proposed: CXDProject | null, stageId?: s
     const by = [from, to].find((id) => !isFaceWindow(web.byId.get(id)!));
     if (by) web.touches.get(from)!.forEach((a) => web.touches.get(to)!.forEach((b) => share(a, b, by)));
   });
+  return { on, shared };
+}
 
+export interface CoreSupport {
+  /** By face: how many elements, and how many of them say how they serve the core. */
+  faces: { total: number; held: number }[];
+  total: number;
+  held: number;
+  /** Every reason the designer has written, newest first. */
+  reasons: { id: string; label: string; why: string; faces: number[]; moved: boolean }[];
+  /** What two faces have in common, by pairKey. */
+  shared: Map<string, Star["holds"]>;
+  /** How each element on the cube stands to the core. */
+  standing: Map<string, { faces: number[]; bond: Bond; why: string; coveredBy: string }>;
+  /** What has no reason yet, first things first, across every face. */
+  toReflect: { id: string; face: number }[];
+}
+
+const FIRST: Bond[] = ["moved", "linked", "none"];
+
+/** What holds the core up, across the whole project. */
+export function readSupport(project: CXDProject): CoreSupport {
+  const web = readWeb(project);
+  const { on, shared } = readFaces(web);
+  const isHeld = (id: string) => web.bonds.get(id)!.bond === "held";
+  const placed = Array.from(new Set(on.flat()));
+  return {
+    faces: on.map((ids) => ({ total: ids.length, held: ids.filter(isHeld).length })),
+    total: placed.length,
+    held: placed.filter(isHeld).length,
+    reasons: placed
+      .map((id) => web.byId.get(id)!)
+      .filter((el) => el.coreLink?.why)
+      .sort((a, b) => b.coreLink!.at.localeCompare(a.coreLink!.at))
+      .map((el) => ({ id: el.id, label: elementName(el), why: el.coreLink!.why, faces: web.faces.get(el.id)!, moved: web.bonds.get(el.id)!.bond === "moved" })),
+    shared,
+    standing: new Map(placed.map((id) => [id, { faces: web.faces.get(id)!, ...web.bonds.get(id)! }])),
+    // Asked of a container rather than of each thing in it.
+    toReflect: placed
+      .filter((id) => !isHeld(id) && !placed.includes(web.holder.get(id) ?? ""))
+      .sort((a, b) => FIRST.indexOf(web.bonds.get(a)!.bond) - FIRST.indexOf(web.bonds.get(b)!.bond) || elementWeight(web.byId.get(b)!) - elementWeight(web.byId.get(a)!))
+      .map((id) => ({ id, face: web.faces.get(id)![0] })),
+  };
+}
+
+/** The whole cube: the core, the six faces with their concepts, and what the faces share. No single elements. */
+function wholeCube(project: CXDProject, proposed: CXDProject | null, stageId?: string | null): Constellation {
+  const web = readWeb(proposed ?? project);
+  const { on, shared } = readFaces(web);
   const isHeld = (id: string) => web.bonds.get(id)!.bond === "held";
   const concepts = CUBE_FACES.flatMap((_, i) => conceptStars(i, project, proposed, stageId));
   const hubs: Star[] = CUBE_FACES.map((f, i) => {
@@ -394,7 +443,7 @@ function wholeCube(project: CXDProject, proposed: CXDProject | null, stageId?: s
     if (h.total === 0) return;
     links.push({
       id: `core|${h.id}`, from: h.id, to: CORE_ID, kind: "core", phase: "solid", held: h.held / h.total,
-      through: on[i].filter(isHeld).map((id) => ({ id, label: getElementTitle(web.byId.get(id)!) })),
+      through: on[i].filter(isHeld).map((id) => ({ id, label: elementName(web.byId.get(id)!) })),
     });
   });
   shared.forEach((through, key) => {
@@ -473,7 +522,7 @@ function openFace(face: number, project: CXDProject, proposed: CXDProject | null
     const after = next.elements.get(el.id);
     const before = now.elements.get(el.id);
     const shown = after ?? el;
-    const title = getElementTitle(shown);
+    const title = elementName(shown);
     const named = conceptsOf(face).find((c) => namesConcept(title, c));
     const spot = place(el.id, taken, (inside ? placed.get(inside) : undefined) ?? named);
     placed.set(el.id, spot);
@@ -488,7 +537,7 @@ function openFace(face: number, project: CXDProject, proposed: CXDProject | null
       reach: web.reach.get(el.id)?.steps ?? null,
       via: wayIn(web, el.id),
       ...web.bonds.get(el.id)!,
-      holds: Array.from(content.folded).filter(([, top]) => top === el.id).map(([id]) => ({ id, label: getElementTitle(web.byId.get(id)!) })),
+      holds: Array.from(content.folded).filter(([, top]) => top === el.id).map(([id]) => ({ id, label: elementName(web.byId.get(id)!) })),
     });
   };
   Array.from(queue.values()).forEach(settle);
@@ -511,12 +560,12 @@ function openFace(face: number, project: CXDProject, proposed: CXDProject | null
       if (a !== b && has(a) && has(b)) add({ id: [a, b].sort().join("|"), from: a, to: b, kind: r.kind, label: r.label });
       if (r.kind !== "connector" || has(a) === has(b)) continue;
       const [here, there] = has(a) ? [a, r.to] : [b, r.from];
-      web.touches.get(there)!.filter((f) => f !== face).forEach((f) => outward(here, f, { id: there, label: getElementTitle(web.byId.get(there)!) }));
+      web.touches.get(there)!.filter((f) => f !== face).forEach((f) => outward(here, f, { id: there, label: elementName(web.byId.get(there)!) }));
     }
     content.elements.forEach((el, id) => {
       if (!has(id)) return;
-      web.faces.get(id)!.filter((f) => f !== face).forEach((f) => outward(id, f, { id, label: getElementTitle(el) }));
-      const title = getElementTitle(el);
+      web.faces.get(id)!.filter((f) => f !== face).forEach((f) => outward(id, f, { id, label: elementName(el) }));
+      const title = elementName(el);
       conceptsOf(face).forEach((c) => {
         if (namesConcept(title, c)) add({ id: `${id}|${conceptId(c.path)}`, from: id, to: conceptId(c.path), kind: "names" });
       });
@@ -552,7 +601,6 @@ function openFace(face: number, project: CXDProject, proposed: CXDProject | null
   const everyone = Array.from(nextWeb.byId.keys()).filter((id) => nextWeb.faces.get(id)!.includes(face));
   const held = everyone.filter((id) => nextWeb.bonds.get(id)!.bond === "held").length;
   // Asked of the container rather than of each thing in it, and only of what is there to stay.
-  const FIRST: Bond[] = ["moved", "linked", "none"];
   const toReflect = elementStars
     .filter((s) => s.bond !== "held" && s.phase === "solid" && !placed.has(nextWeb.holder.get(s.id) ?? ""))
     .sort((a, b) => FIRST.indexOf(a.bond) - FIRST.indexOf(b.bond) || b.weight - a.weight)

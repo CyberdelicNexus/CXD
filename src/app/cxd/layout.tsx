@@ -1,7 +1,7 @@
 import { Poppins } from 'next/font/google';
 import { Toaster } from '@/components/ui/toaster';
 
-// Poppins powers the Hypercube's on-face perspective labels (Edge Resonance).
+// Poppins powers the Hypercube's on-face perspective labels.
 // Exposed as the --font-poppins CSS variable, scoped to /cxd/* so non-canvas
 // routes don't pay the font cost. display=swap keeps rendering unblocked.
 const poppins = Poppins({

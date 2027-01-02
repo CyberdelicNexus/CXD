@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { Crown, Info } from 'lucide-react';
 import { useCXDStore } from '@/store/cxd-store';
 import { TEMPLATES, TEMPLATE_CATEGORY_LABELS, instantiateTemplate, templateBounds, templateInsertSurface, templateInsertOffset, offsetTemplateElements, isTemplateFree, FRAMEWORK_STAGE_LABELS } from '@/lib/templates';
@@ -46,14 +45,6 @@ export function TemplatePickerModal({ open, onClose }: TemplatePickerModalProps)
   useEffect(() => {
     if (!open) setDetailTemplate(null);
   }, [open]);
-  // UpgradeModal has no Escape handling of its own; while it is up, Escape
-  // closes it (and only it: the picker's onEscapeKeyDown is suppressed below).
-  useEffect(() => {
-    if (!showUpgrade) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowUpgrade(false); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [showUpgrade]);
   // 'quickstart' (free) or 'full' — the whole catalog stays visible either
   // way; free users just get Pro badges on non-quickstart templates.
   const { templateAccess } = useSubscription();
@@ -231,17 +222,7 @@ export function TemplatePickerModal({ open, onClose }: TemplatePickerModalProps)
         onUpgrade={() => { setDetailTemplate(null); setShowUpgrade(true); }}
       />
 
-      {/* Portaled to body so it lands after the picker's own portal in the DOM;
-          both are z-50, so DOM order decides which paints on top. */}
-      {typeof document !== 'undefined' &&
-        createPortal(
-          <UpgradeModal
-            isOpen={showUpgrade}
-            onClose={() => setShowUpgrade(false)}
-            feature="templates"
-          />,
-          document.body,
-        )}
+      <UpgradeModal isOpen={showUpgrade} onClose={() => setShowUpgrade(false)} feature="templates" />
     </Dialog>
   );
 }

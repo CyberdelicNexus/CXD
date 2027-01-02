@@ -11,7 +11,7 @@ export interface NextStep {
   /** null when the step is about the whole experience. */
   faceId: string | null;
   stageId?: string;
-  /** Put in the message box, ready to edit and send. Empty: open Edge Resonance instead. */
+  /** Put in the message box, ready to edit and send. Empty: open a connection between two faces instead. */
   ask: string;
 }
 
