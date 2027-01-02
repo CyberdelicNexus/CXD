@@ -51,12 +51,20 @@ export const CHANGELOG: ChangelogEntry[] = [
         description: 'Experience elements on the canvas are no longer counted, or shown, as elements of the face they open',
       },
       {
+        category: 'feature',
+        description: 'Generate images on the canvas: describe one inside an image element, or change an image you already have with a prompt. Choose the model, shape and number of images, add up to four references, and let it draw on your own design. An image uses 5 to 8 credits',
+      },
+      {
+        category: 'feature',
+        description: 'Remove the background of any image on the canvas in one click, or generate images with a transparent background from the start. The frame closes in on the subject, and Reset image opens it again',
+      },
+      {
         category: 'improvement',
         description: 'Cyberdelic Assistant now runs on Claude for everyone, on every plan. There is no model to choose any more, and a chat message uses 1 credit',
       },
       {
         category: 'feature',
-        description: 'Use your own Claude key: add it in Settings, under AI, and the assistant runs on your Anthropic account without using credits (Pro and Lifetime)',
+        description: 'Use your own Claude key: add it in Settings, under AI, and the assistant runs on your Anthropic account without using credits. Google and OpenAI keys do the same for images (Pro and Lifetime)',
       },
       {
         category: 'improvement',

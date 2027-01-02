@@ -10,18 +10,21 @@ import { decryptAPIKey } from "@/lib/encryption";
 import { classifyAIError, describeAIError } from "./ai-errors";
 import { getDailyCreditCap } from "./cost-tracking";
 import { refundAICredits } from "./credit-refund";
+import { KEY_PROVIDERS, type KeyProvider } from "./key-providers";
 import { acquireConcurrencySlot, checkRateLimit, recordRequest, releaseConcurrencySlot, type AIBucket } from "./rate-limiter";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 export interface AIGate {
   planId: string;
-  /** The user's own Claude key. When set, no CXD credits are charged. */
+  /** Whose key `ownKey` is, and whose account pays. */
+  provider: KeyProvider;
+  /** The user's own key. When set, no CXD credits are charged. */
   ownKey?: string;
   /** Free the user's request slot. Safe to call more than once. */
   release: () => Promise<void>;
-  /** Hand the credits back: the user got nothing for them. Safe to call more than once. */
-  refund: () => Promise<void>;
+  /** Hand back what is left of the charge, or part of it. Never returns more than was charged. */
+  refund: (credits?: number) => Promise<void>;
 }
 
 const refuse = (status: number, error: string, extra: Record<string, unknown> = {}) =>
@@ -39,23 +42,24 @@ function isMissing(error: { code?: string; message?: string }): boolean {
 export async function openAIGate(
   supabase: Supabase,
   userId: string,
-  { route, bucket, cost }: { route: string; bucket: AIBucket; cost: number },
+  { route, bucket, cost, provider = "anthropic" }: { route: string; bucket: AIBucket; cost: number; provider?: KeyProvider },
 ): Promise<AIGate | NextResponse> {
   const { data: subscription } = await supabase
     .from("subscriptions").select("plan_id").eq("user_id", userId).single();
   const planId: string = subscription?.plan_id || "free";
 
+  const keyName = KEY_PROVIDERS[provider].key;
   let ownKey: string | undefined;
   if (canBringOwnKeys(planId)) {
     const { data: saved } = await supabase
       .from("user_api_keys").select("encrypted_key")
-      .eq("user_id", userId).eq("provider", "anthropic").eq("is_active", true).maybeSingle();
+      .eq("user_id", userId).eq("provider", provider).eq("is_active", true).maybeSingle();
     if (saved?.encrypted_key) {
       try {
         ownKey = decryptAPIKey(saved.encrypted_key);
       } catch {
         // Falling back to CXD credits here would spend them behind the user's back.
-        return refuse(409, "Your saved Claude key can't be read any more. Add it again in Settings, under AI.");
+        return refuse(409, `Your saved ${keyName} can't be read any more. Add it again in Settings, under AI.`);
       }
     }
   }
@@ -76,7 +80,7 @@ export async function openAIGate(
     try { await releaseConcurrencySlot(userId); } catch { /* the slot expires by itself */ }
   };
 
-  let charged = false;
+  let charged = 0;
   try {
     if (!ownKey) {
       const { data, error } = await getSupabaseAdmin().rpc("deduct_ai_credits", {
@@ -98,12 +102,12 @@ export async function openAIGate(
         if (result.error === "insufficient_credits") {
           await release();
           return refuse(402, canBringOwnKeys(planId)
-            ? "You don't have enough AI credits left for this. Get more from the credit menu, or use your own Claude key in Settings."
+            ? `You don't have enough AI credits left for this. Get more from the credit menu, or use your own ${keyName} in Settings.`
             : "You don't have enough AI credits left for this. Get more from the credit menu, or wait for your monthly reset.");
         }
         // no_credits_record: let it through; /api/ai/credits creates the row.
       }
-      charged = result?.success === true;
+      if (result?.success === true) charged = cost;
     }
   } catch (error) {
     await release();
@@ -111,12 +115,13 @@ export async function openAIGate(
   }
   recordRequest(userId, bucket);
 
-  const refund = async () => {
-    if (!charged) return;
-    charged = false;
-    await refundAICredits(userId, cost, route);
+  const refund = async (credits = charged) => {
+    const back = Math.min(credits, charged);
+    if (back <= 0) return;
+    charged -= back;
+    await refundAICredits(userId, back, route);
   };
-  return { planId, ownKey, release, refund };
+  return { planId, provider, ownKey, release, refund };
 }
 
 /** Report a failure, undo what the gate did, and say what happened. */
@@ -133,14 +138,15 @@ export async function settleAIFailure(
   const ownKey = !!gate?.ownKey;
   console.error(`[${route}] ${failure}${ownKey ? " (own key)" : ""}`, error);
   // A user's own empty account or bad key is theirs to fix. Ours stops every
-  // user's assistant, so it goes out at the highest level.
-  if (!(ownKey && (failure === "billing" || failure === "key" || failure === "busy"))) {
+  // user's assistant, so it goes out at the highest level. A safety filter doing
+  // its job is nobody's error.
+  if (failure !== "refused" && !(ownKey && ["billing", "key", "busy", "access"].includes(failure))) {
     Sentry.captureException(error, {
-      level: failure === "billing" || failure === "key" ? "fatal" : "error",
+      level: failure === "billing" || failure === "key" || failure === "access" ? "fatal" : "error",
       tags: { route, ai_failure: failure },
     });
   }
-  return describeAIError(failure, ownKey, fallback);
+  return describeAIError(failure, ownKey, fallback, gate?.provider);
 }
 
 export async function aiFailureResponse(

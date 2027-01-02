@@ -628,7 +628,7 @@ const docSections: DocSection[] = [
             </div>
             <div className="p-3 rounded-lg bg-purple-500/10 border border-purple-500/20">
               <h3 className="font-semibold text-sm text-white">Image (I)</h3>
-              <p className="text-xs text-white/50">Upload images or drag & drop. Supports crop, flip, and rotation. Switch to Storyboard for a framed cell with a caption, or convert an image with "Add caption (storyboard)".</p>
+              <p className="text-xs text-white/50">Upload images or drag & drop. Supports crop, flip, and rotation. Generate one from a prompt, edit it with a prompt, or remove its background from the toolbar. Switch to Storyboard for a framed cell with a caption, or convert an image with "Add caption (storyboard)".</p>
             </div>
             <div className="p-3 rounded-lg bg-pink-500/10 border border-pink-500/20">
               <h3 className="font-semibold text-sm text-white">Container (O)</h3>
@@ -1163,6 +1163,9 @@ const docSections: DocSection[] = [
           <p className="text-white/60 leading-relaxed">
             The assistant runs on Claude. A message uses 1 credit and a canvas change uses 8; the credit menu in the navbar shows what you have left.
             On Pro and Lifetime you can add your own Claude key under <strong className="text-white">Settings → AI</strong>. The assistant then runs on your Anthropic account and uses no credits.
+          </p>
+          <p className="mt-3 text-white/60 leading-relaxed">
+            Generated images use 5 to 8 credits each, depending on the model; the prompt panel shows the total before you start. Removing a background counts as one image. Your own Google or OpenAI key works for these in the same way.
           </p>
         </div>
 

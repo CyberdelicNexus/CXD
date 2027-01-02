@@ -276,6 +276,7 @@ export interface ImageElement extends CanvasElementBase {
     height: number;
     bytes: number;
     originalName?: string;
+    transparent?: boolean; // Made with nothing behind the subject
   };
   // Non-destructive image editing metadata
   imageEdits?: {

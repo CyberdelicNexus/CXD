@@ -1,5 +1,9 @@
 {
   "functions": {
+    "src/app/api/ai/generate-image/route.ts": {
+      "maxDuration": 120,
+      "memory": 1024
+    },
     "src/app/api/ai/**/*.ts": {
       "maxDuration": 60,
       "memory": 1024
